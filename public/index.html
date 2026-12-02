@@ -18734,12 +18734,48 @@ function taExitBgAudio() {
 
 // Warm the HTTP cache for the next background-playable track so the
 // ended→next handoff can call play() immediately without a cold fetch.
+// Shuffle under background audio draws only from songs that have an uploaded
+// file. It used to run the ordinary pick and pass over whatever had no audio,
+// one song at a time: every song passed over left the no-repeat bag and
+// entered the recently-played memory, so one advance through a big queue with
+// a handful of audio files flushed the memory and emptied the bag, and the
+// same two or three songs came round every other track (2026-12-01).
+function _taBgShuffleCandidates() {
+  const hasAudio = i => i !== ytQueueIdx && !!taTrackAudio(ytQueue[i]?.trackId);
+  const inBag = _ytShuffleCandidates().filter(hasAudio);
+  if (inBag.length) return inBag;
+  // Every song with audio has had its turn this cycle. Pick among all of them
+  // again (recency still weighs them) without resetting the bag, which the
+  // on-screen player still needs for the songs that have no audio.
+  return ytQueue.map((_, i) => i).filter(hasAudio);
+}
+
+// Reserve the next background shuffle song as the Up next preview, so the
+// preload, the Up next list and the real advance all agree.
+function _taBgShufflePeek() {
+  const cands = _taBgShuffleCandidates();
+  if (!cands.length) return -1;
+  if (_ytShufflePreviewIdx == null || !cands.includes(_ytShufflePreviewIdx)) {
+    _ytShufflePreviewIdx = _ytWeightedShufflePick(cands);
+  }
+  return _ytShufflePreviewIdx;
+}
+
+function _taBgShuffleNextIdx() {
+  const idx = _taBgShufflePeek();
+  if (idx < 0) return -1;
+  const bagPos = _ytShuffleBag.indexOf(idx);
+  if (bagPos !== -1) _ytShuffleBag.splice(bagPos, 1);
+  _ytShufflePreviewIdx = null;
+  return idx;
+}
+
 function taPreloadNextBg() {
   if (taNativeBgPlugin()) return; // AVPlayer resolves the next native stream itself.
   if (!ytQueue.length) return;
   let ni = -1;
   if (ytShuffle && ytQueue.length > 1) {
-    ni = ytUpNextIndex();
+    ni = _taBgShufflePeek();
   } else {
     for (let hops = 1; hops <= ytQueue.length; hops++) {
       const cand = ytQueueIdx + hops;
@@ -18860,7 +18896,10 @@ function taAdvanceBg() {
   for (let hops = 0; hops < ytQueue.length; hops++) {
     let ni = ytPlayNextIndex();
     if (ni >= 0) _ytPlayNext = null;
-    else if (ytShuffle && ytQueue.length > 1) ni = _ytShuffleNextIdx();
+    else if (ytShuffle && ytQueue.length > 1) {
+      ni = _taBgShuffleNextIdx();
+      if (ni < 0) { taStopBg(); return; }
+    }
     else if (ytQueueIdx < ytQueue.length - 1) ni = ytQueueIdx + 1;
     else if (ytRepeat) ni = 0;
     else { taStopBg(); return; }
@@ -47557,7 +47596,16 @@ async function loadMyVotes() {
 async function loadMyPlayCounts() {
   if (!googleUser?.email) { myInAppPlays = {}; myLastPlayed = {}; return; }
   try {
-    const rows = await dbRpcAuth('/rpc/my_play_counts', {});
+    // PostgREST caps every response at 1000 rows, an RPC's included, and says
+    // nothing about it. A listener past 1000 different songs lost the rest:
+    // shuffle called those "never played" and pushed them forward. Page by
+    // whatever each answer actually held until one comes back empty.
+    const rows = [];
+    for (let page = 0; page < 100; page++) {
+      const part = await dbRpcAuth('/rpc/my_play_counts?order=track_id&offset=' + rows.length, {});
+      if (!Array.isArray(part) || !part.length) break;
+      rows.push(...part);
+    }
     myInAppPlays = {};
     myLastPlayed = {};
     rows.forEach(r => {
