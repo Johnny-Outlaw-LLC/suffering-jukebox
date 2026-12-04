@@ -28,7 +28,15 @@ const cors = {
     AllowedOrigins: [
       "https://sufferingjukebox.stream",
       "https://www.sufferingjukebox.stream",
+      // Listening Party uploads straight to the same bucket. Leaving it out
+      // made every Background audio upload there fail with "Failed to fetch".
+      "https://listeningparty.stream",
+      "https://www.listeningparty.stream",
+      // Not "capacitor://localhost" (the iPhone app's page origin): B2 refuses
+      // it with "an allowedOrigin doesn't look like an origin", and one bad
+      // entry rejects the whole rule set.
       "http://localhost:3000",
+      "http://localhost:3021",
     ],
     AllowedMethods: ["GET", "PUT", "HEAD"],
     AllowedHeaders: ["content-type", "range", "x-amz-*"],
