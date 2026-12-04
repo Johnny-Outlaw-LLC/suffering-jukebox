@@ -32,6 +32,9 @@ const cors = {
       // made every Background audio upload there fail with "Failed to fetch".
       "https://listeningparty.stream",
       "https://www.listeningparty.stream",
+      // Record Keeper, and its desktop app, which loads recordkeeper.stream.
+      "https://recordkeeper.stream",
+      "https://www.recordkeeper.stream",
       // Not "capacitor://localhost" (the iPhone app's page origin): B2 refuses
       // it with "an allowedOrigin doesn't look like an origin", and one bad
       // entry rejects the whole rule set.
