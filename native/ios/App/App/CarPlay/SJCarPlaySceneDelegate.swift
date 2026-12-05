@@ -651,8 +651,13 @@ class SJCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, C
                     : "Add songs you uploaded or downloaded to a playlist and it will appear here."
             )
         }
-        let items = pagedItems(playable, capacity: tabRows - actionRows.count, title: "Playlists",
-                               describe: { $0.playlist.name }) { [weak self] entry -> CPListItem in
+        // Favorites and the other built-in lists stay on top; the rest go A-Z
+        // and, past one driving screen, into letter ranges like Artists.
+        let builtIn = playable.filter { $0.playlist.id.hasPrefix("__dynamic") }
+        let top = Array(builtIn.prefix(max(0, tabRows - actionRows.count - 1)))
+        let named = (builtIn.dropFirst(top.count) + playable.filter { !$0.playlist.id.hasPrefix("__dynamic") })
+            .sorted { $0.playlist.name.localizedStandardCompare($1.playlist.name) == .orderedAscending }
+        let leaf: ((playlist: SJPlaylistStore.Playlist, entries: [SJCarEntry])) -> CPListItem = { [weak self] entry in
             let (playlist, entries) = entry
             // Kept in the saved running order, not re-sorted: a playlist is a
             // sequence, and alphabetising it would quietly destroy the point.
@@ -664,6 +669,9 @@ class SJCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, C
             }
             return item
         }
+        let items = top.map(leaf)
+            + indexItems(named, capacity: max(1, tabRows - actionRows.count - top.count), noun: "playlist",
+                         key: { $0.playlist.name }, leaf: leaf)
         return [CPListSection(items: actionRows + items)]
     }
 
