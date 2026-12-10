@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthUser, createSjServiceClient, JUKEBOX_SCHEMA } from "@/lib/sj-admin-auth";
 import { approvedArtistAudioTracks, onDemandArtistAudioTracks } from "@/lib/bg-audio-eligibility";
 import { ARTIST_AGREEMENT_VERSION } from "@/lib/artist-rights";
+import { readPersonalAudio } from "@/lib/personal-audio";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -60,13 +61,8 @@ export async function GET(req: NextRequest) {
 
     const trackIds = new Set<string>();
     if (user) {
-      const { data, error } = await sb
-        .schema(JUKEBOX_SCHEMA)
-        .from("track_audio")
-        .select("track_id")
-        .eq("uploaded_by", user.id);
-      if (error) throw error;
-      (data ?? []).forEach((row) => row.track_id && trackIds.add(row.track_id));
+      const rows = await readPersonalAudio(sb, user.id);
+      rows.forEach((row) => row.track_id && trackIds.add(row.track_id));
     }
     const [approved, discoverable] = await Promise.all([
       approvedArtistAudioTracks(sb),

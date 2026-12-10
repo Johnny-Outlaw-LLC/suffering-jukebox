@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { JUKEBOX_SCHEMA, createSjServiceClient } from "@/lib/sj-admin-auth";
+import { readPersonalAudio } from "@/lib/personal-audio";
 import { SJ_BG_STORAGE_BYTES, SJ_BG_YEARS } from "@/lib/stripe";
 
 export type BgEntitlement = {
@@ -27,19 +28,14 @@ export async function recalcStorageUsed(
   sb: SupabaseClient,
   userId: string,
 ): Promise<number> {
-  const { data: rows, error: rowsError } = await sb
-    .schema(JUKEBOX_SCHEMA)
-    .from("track_audio")
-    .select("file_bytes")
-    .eq("uploaded_by", userId);
-  if (rowsError) throw rowsError;
+  const rows = await readPersonalAudio(sb, userId);
 
   // Every upload writes its byte size to track_audio in the same flow that
   // creates the object. Keep quota reads inside the exposed jukebox schema;
   // Supabase intentionally does not expose its private storage schema through
   // the Data API. Deleting an upload removes this metadata row as well.
-  return (rows || []).reduce((total, row) => {
-    const bytes = Number((row as { file_bytes?: number | null }).file_bytes || 0);
+  return rows.reduce((total, row) => {
+    const bytes = Number(row.file_bytes || 0);
     return Number.isFinite(bytes) && bytes > 0 ? total + bytes : total;
   }, 0);
 }

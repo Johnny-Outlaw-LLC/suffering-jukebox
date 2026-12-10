@@ -35,13 +35,14 @@ test('guide links appear at the top only on Home, including artist and queue tra
 
 test('availability identifies public artist uploads separately from private background files', async () => {
   const sb={schema:()=>({from:table=>{
-    const q={select:()=>q,in:()=>q,eq:()=>q,then:resolve=>Promise.resolve({data:table==='track_audio'?[{track_id:'personal'}]:table==='tracks'?[{album_id:'album'}]:[{artist_id:'artist'}],error:null}).then(resolve)};return q;
+    const q={select:()=>q,in:()=>q,then:resolve=>Promise.resolve({data:table==='tracks'?[{album_id:'album'}]:[{artist_id:'artist'}],error:null}).then(resolve)};return q;
   }})};
   const route=loadTs('src/app/api/sj-bg-available/route.ts',{
     'next/server':{NextResponse:{json:(body,options)=>Response.json(body,options)}},
     'sj-admin-auth':{getAuthUser:async()=>({id:'listener'}),createSjServiceClient:()=>sb,JUKEBOX_SCHEMA:'jukebox'},
     'bg-audio-eligibility':{approvedArtistAudioTracks:async()=>[{track_id:'approved'}],onDemandArtistAudioTracks:async()=>[{track_id:'original',artist_id:'artist'}]},
     'artist-rights':{ARTIST_AGREEMENT_VERSION:'current'},
+    'personal-audio':{readPersonalAudio:async()=>[{track_id:'personal'}]},
   });
   const response=await route.GET({});const body=await response.json();
   assert.deepEqual(body.trackIds,['personal','approved']);
