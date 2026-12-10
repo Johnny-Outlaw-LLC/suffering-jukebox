@@ -12,7 +12,7 @@ sub initLyrics()
 end sub
 
 sub clearLyrics()
-    if m.lyricsFocused then m.menu.SetFocus(true)
+    if m.lyricsFocused = true then m.menu.SetFocus(true)
     m.lyricsFocused = false
     m.lyricsPanel.visible = false
     m.art.visible = true
