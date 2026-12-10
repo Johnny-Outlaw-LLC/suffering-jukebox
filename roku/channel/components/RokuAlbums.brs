@@ -5,7 +5,11 @@ sub initAlbums()
     if m.albumMode <> "details" then m.albumMode = "art"
     m.artistMode = m.sessionRegistry.Read("artistView")
     if m.artistMode <> "tracks" then m.artistMode = "albums"
+    ' The Albums tab sorts and switches views like Artists does.
+    m.albumSort = m.sessionRegistry.Read("albumSort")
+    m.albumBrowseView = m.sessionRegistry.Read("albumBrowseView")
     m.albums = []
+    m.albumSource = []
 end sub
 
 function songCount(count as integer) as string
@@ -65,7 +69,9 @@ sub rebuildAlbumIndex()
     albums = albumIndex(m.tracks)
     m.artistSource = artistIndex(albums)
     m.artists = sortBrowseItems(m.artistSource, m.artistSort)
-    m.albums = albumsByRelease(albums)
+    ' albumSource keeps release order for artist pages; albums is the Albums tab's sort.
+    m.albumSource = albumsByRelease(albums)
+    m.albums = sortBrowseItems(m.albumSource, m.albumSort)
 end sub
 
 function artistIndex(albums as object) as object
@@ -90,7 +96,23 @@ end function
 sub showAlbums(focusIndex as integer)
     m.page = "albums"
     m.navSection = "albums"
-    showAlbumCollection("Albums", m.albums, focusIndex)
+    m.albumRows = m.albums
+    if focusIndex < 0 or focusIndex >= m.albums.Count() then focusIndex = 0
+    sortTitle = browseSortTitle(m.albumSort, "Release Date")
+    if m.albumBrowseView = "details"
+        rows = []
+        for each album in m.albums
+            rows.Push({ title: album.title + "  ·  " + album.artist + "  ·  " + songCount(album.count) })
+        end for
+        showMenu("Albums", sortTitle, rows, focusIndex)
+        return
+    end if
+    showMenu("Albums", sortTitle, [], 0)
+    cards = []
+    for each album in m.albums
+        cards.Push({ title: album.title, art: album.art, subtitle: album.artist })
+    end for
+    showCoverGrid(cards, focusIndex)
 end sub
 
 function tracksForArtist(albums as object, artist as string) as object
@@ -102,7 +124,7 @@ function tracksForArtist(albums as object, artist as string) as object
 end function
 
 sub showArtistTracks(focusIndex as integer)
-    m.browseTracks = tracksForArtist(m.albums, m.artist)
+    m.browseTracks = tracksForArtist(m.albumSource, m.artist)
     rows = []
     if m.browseTracks.Count() > 0 then rows.Append(queueStartRows())
     for index = 0 to m.browseTracks.Count() - 1
@@ -190,7 +212,7 @@ sub chooseAlbum(index as integer)
     if index < 0 or index >= m.albumRows.Count() then return
     selected = m.albumRows[index]
     if selected.action = "playArtist" or selected.action = "shuffleArtist"
-        startQueue(tracksForArtist(m.albums, m.artist), 0, selected.action = "shuffleArtist", false)
+        startQueue(tracksForArtist(m.albumSource, m.artist), 0, selected.action = "shuffleArtist", false)
     else
         m.albumReturn = m.page
         m.albumIndex = index

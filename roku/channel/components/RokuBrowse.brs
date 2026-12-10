@@ -120,20 +120,20 @@ sub choosePlaylist(index as integer)
     showPlaylist(m.playlists[index])
 end sub
 
-function browseSortChoices() as object
+function browseSortChoices(defaultTitle = "Default Order" as string) as object
     return [
-        { title: "Default Order", action: "sort:default" }
+        { title: defaultTitle, action: "sort:default" }
         { title: "Most Tracks", action: "sort:tracks" }
         { title: "Favorites", action: "sort:favorites" }
         { title: "Most Recently Added", action: "sort:recent" }
     ]
 end function
 
-function browseSortTitle(mode as string) as string
-    for each choice in browseSortChoices()
+function browseSortTitle(mode as string, defaultTitle = "Default Order" as string) as string
+    for each choice in browseSortChoices(defaultTitle)
         if choice.action = "sort:" + mode then return choice.title
     end for
-    return "Default Order"
+    return defaultTitle
 end function
 
 function sortBrowseItems(items as object, mode as string) as object
@@ -163,13 +163,13 @@ function sortBrowseItems(items as object, mode as string) as object
     return ordered
 end function
 
-sub showBrowseSortOptions(title as string, mode as string)
-    choices = browseSortChoices()
+sub showBrowseSortOptions(title as string, mode as string, defaultTitle = "Default Order" as string)
+    choices = browseSortChoices(defaultTitle)
     selected = 0
     for index = 0 to choices.Count() - 1
         if choices[index].action = "sort:" + mode then selected = index
     end for
-    showMenu(title, browseSortTitle(mode), choices, selected)
+    showMenu(title, browseSortTitle(mode, defaultTitle), choices, selected)
 end sub
 
 sub updateBrowseOptions()
@@ -184,7 +184,11 @@ sub updateBrowseOptions()
             title = "Sort"
             viewTitle = "View List"
             if m.artistBrowseView = "details" then viewTitle = "View Thumbnails"
-        else if m.page = "artist" or m.page = "albums"
+        else if m.page = "albums" and m.albums.Count() > 0
+            title = "Sort"
+            viewTitle = "View List"
+            if m.albumBrowseView = "details" then viewTitle = "View Thumbnails"
+        else if m.page = "artist"
             title = "View Options"
         end if
     end if
@@ -212,6 +216,10 @@ sub selectBrowseOptions()
         m.homeArtistIndex = activeBrowseIndex()
         m.page = "artistSort"
         showBrowseSortOptions("Sort Artists", m.artistSort)
+    else if m.page = "albums"
+        m.albumIndex = activeBrowseIndex()
+        m.page = "albumSort"
+        showBrowseSortOptions("Sort Albums", m.albumSort, "Release Date")
     else
         showAlbumViewOptions()
     end if
@@ -233,6 +241,13 @@ sub toggleBrowseView()
         m.sessionRegistry.Write("artistBrowseView", mode)
         m.sessionRegistry.Flush()
         showHome(index)
+    else if m.page = "albums"
+        mode = "details"
+        if m.albumBrowseView = "details" then mode = "covers"
+        m.albumBrowseView = mode
+        m.sessionRegistry.Write("albumBrowseView", mode)
+        m.sessionRegistry.Flush()
+        showAlbums(index)
     else if m.page = "playlists"
         mode = "details"
         if m.playlistMode = "details" then mode = "covers"
@@ -249,6 +264,11 @@ sub selectBrowseSort(kind as string, action as string)
         m.artistSort = mode
         m.artists = sortBrowseItems(m.artistSource, mode)
         showHome(0)
+    else if kind = "album"
+        m.albumSort = mode
+        m.albums = sortBrowseItems(m.albumSource, mode)
+        m.albumIndex = 0
+        showAlbums(0)
     else
         m.playlistSort = mode
         m.playlists = sortBrowseItems(m.playlistSource, mode)

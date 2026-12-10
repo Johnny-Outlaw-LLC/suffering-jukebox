@@ -96,6 +96,7 @@ sub clearCloudAccount()
     m.nowPlaying = false
     m.browser.visible = true
     m.albums = []
+    m.albumSource = []
     m.tracksById = {}
     m.playbackBreaks = {}
     m.playlists = []

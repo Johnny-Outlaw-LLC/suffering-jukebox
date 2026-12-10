@@ -16,6 +16,8 @@ In **Now Playing**, press **Down**, then **Left**, and select **Skip Up Next** t
 
 Press **Down** from **Now Playing**, then select **Shuffle On** or **Shuffle Off** to change the shuffle setting. The song you’re listening to keeps playing, and turning Shuffle off restores the original order of the remaining songs.
 
+**Albums** works like **Artists**: **Sort** (Release Date, Most Tracks, Favorites, Most Recently Added) and **View List** / **View Thumbnails** sit above the grid, and both choices are remembered. Artist pages keep their albums in release order.
+
 Select **Take a Break**, choose **Song**, **Album**, or **Artist**, then choose **7**, **30**, **90**, or **180 days**, or **Never Play Again**. Roku skips that music in queues and shuffle, and saves the break to the same account the web player uses. You can still select a song on a temporary break directly, as on the web; Never Play Again blocks it everywhere until you let it play again on the web.
 
 ## Stream your uploaded library

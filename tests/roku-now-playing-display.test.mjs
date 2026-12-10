@@ -38,3 +38,18 @@ test('Now Playing shows the album year after the album name', () => {
   assert.match(jukebox, /rokuDisplayText\(track\.album\)\n\s+year = releaseYear\(track\.releaseDate\)\n\s+if year <> "" then m\.credit\.text = m\.credit\.text \+ " \(" \+ year \+ "\)"/);
   assert.match(jukebox, /function releaseYear\(date as dynamic\) as string[\s\S]*?Left\(date, 4\)/);
 });
+
+test('the Albums tab has the same Sort and View List / Thumbnails controls as Artists', () => {
+  const browse = read('roku/channel/components/RokuBrowse.brs');
+  const albums = read('roku/channel/components/RokuAlbums.brs');
+  const jukebox = read('roku/channel/components/Jukebox.brs');
+  assert.match(browse, /m\.page = "albums" and m\.albums\.Count\(\) > 0\n\s+title = "Sort"\n\s+viewTitle = "View List"/);
+  assert.match(browse, /showBrowseSortOptions\("Sort Albums", m\.albumSort, "Release Date"\)/);
+  assert.match(browse, /sessionRegistry\.Write\("albumBrowseView", mode\)/);
+  assert.match(browse, /kind = "album"[\s\S]*?sortBrowseItems\(m\.albumSource, mode\)/);
+  assert.match(albums, /m\.albums = sortBrowseItems\(m\.albumSource, m\.albumSort\)/);
+  assert.match(jukebox, /m\.page = "albumSort"\n\s+selectBrowseSort\("album", row\.action\)/);
+  assert.match(jukebox, /m\.page = "albumSort"\n\s+showAlbums\(m\.albumIndex\)/);
+  // Artist pages keep release order whatever the Albums tab is sorted by.
+  assert.match(jukebox, /for each album in m\.albumSource\n\s+if album\.artist = m\.artist/);
+});

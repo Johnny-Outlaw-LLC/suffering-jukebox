@@ -121,7 +121,7 @@ sub showArtist(focusIndex as integer)
         { title: "Shuffle All", action: "shuffleArtist" }
         { title: "Play All", action: "playArtist" }
     ]
-    for each album in m.albums
+    for each album in m.albumSource
         if album.artist = m.artist then albums.Push(album)
     end for
     showAlbumCollection(m.artist, albums, focusIndex)
@@ -218,6 +218,8 @@ sub selectRow()
         selectAlbumViewOption(row.action)
     else if m.page = "artistSort"
         selectBrowseSort("artist", row.action)
+    else if m.page = "albumSort"
+        selectBrowseSort("album", row.action)
     else if m.page = "album"
         startQueue(m.albumTracks, index, false, true)
     else if m.page = "playlists"
@@ -431,6 +433,8 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
             showHome(m.homeArtistIndex)
         else if m.page = "albums"
             showHome(m.homeArtistIndex)
+        else if m.page = "albumSort"
+            showAlbums(m.albumIndex)
         else if m.page = "albumView"
             returnToAlbums()
         else if m.page = "account"
