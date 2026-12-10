@@ -100,8 +100,8 @@ sub updateUpNext()
     if hasNext
         track = m.queue[nextIndex]
         m.nextTitle.text = rokuDisplayText(track.title + "  ·  " + track.artist)
-        ' Leave room for Skip, Shuffle, and Take a Break.
-        if m.nextTitle.localBoundingRect().width > 690 then m.nextTitle.width = 690
+        ' Leave room for Skip, the heart, Shuffle, and Take a Break.
+        if m.nextTitle.localBoundingRect().width > 520 then m.nextTitle.width = 520
     end if
 end sub
 
@@ -141,6 +141,7 @@ function handlePlaybackControlKey(key as string) as boolean
     if not m.nowPlaying or m.lyricsFocused or m.playbackDialog <> invalid then return false
     controls = []
     if m.skipNext.visible then controls.Push(m.skipNext)
+    if m.heartButton.visible then controls.Push(m.heartButton)
     controls.Push(m.shuffleButton)
     if m.breakButton.visible then controls.Push(m.breakButton)
     index = -1
@@ -149,7 +150,12 @@ function handlePlaybackControlKey(key as string) as boolean
     end for
 
     if key = "down" and index < 0
-        controls[0].SetFocus(true)
+        ' Down lands on the heart: it is the control people reach for most.
+        if m.heartButton.visible
+            m.heartButton.SetFocus(true)
+        else
+            controls[0].SetFocus(true)
+        end if
     else if key = "up" and index >= 0
         m.player.SetFocus(true)
     else if key = "right" and index >= 0
@@ -164,7 +170,7 @@ function handlePlaybackControlKey(key as string) as boolean
 end function
 
 function playbackControlFocused() as boolean
-    return m.skipNext.HasFocus() or m.shuffleButton.HasFocus() or m.breakButton.HasFocus()
+    return m.skipNext.HasFocus() or m.heartButton.HasFocus() or m.shuffleButton.HasFocus() or m.breakButton.HasFocus()
 end function
 
 sub showPlaybackNotice(title as string, message as string)
@@ -205,7 +211,9 @@ sub playbackDialogClosed(event as object)
     if m.playbackDialog = invalid or not event.GetRoSGNode().IsSameNode(m.playbackDialog) then return
     m.playbackDialog = invalid
     if m.nowPlaying
-        if m.breakButton.visible
+        if m.playbackDialogKind = "heart" and m.heartButton.visible
+            m.heartButton.SetFocus(true)
+        else if m.breakButton.visible
             m.breakButton.SetFocus(true)
         else
             m.shuffleButton.SetFocus(true)

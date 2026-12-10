@@ -10,7 +10,9 @@ Use **Search** to find a song, artist, or album. Results update as you type on t
 
 On **Artists** and **Playlists**, use **Sort** for **Most Tracks**, **Favorites**, and **Most Recently Added**. Use **View List** or **View Thumbnails** beside it to switch views. Favorites ranks entries by the number of playable songs you’ve hearted. Recency uses the latest audio added for an artist or the playlist’s creation date.
 
-In **Now Playing**, press **Down** and select **Skip Up Next** to remove the next song from the current queue while the current song keeps playing. Timed lyrics follow the song. To scroll the lyrics yourself, press **Right**, use **Up** and **Down**, then press **Left** to return to the playback controls. A **No timing available** badge appears on untimed lyrics. Press **Back** to browse while the song plays.
+In **Now Playing**, press **Down** to land on the **heart**, then press **OK** to send a heart to the song that's playing. Each press is one heart, the same as the heart button on the web player, and the number beside it is the song's total hearts. The heart fills in once you've hearted that song, and the song counts toward the **Favorites** sort. Hearts need the signed-in cloud library.
+
+In **Now Playing**, press **Down**, then **Left**, and select **Skip Up Next** to remove the next song from the current queue while the current song keeps playing. Timed lyrics follow the song. To scroll the lyrics yourself, press **Right**, use **Up** and **Down**, then press **Left** to return to the playback controls. A **No timing available** badge appears on untimed lyrics. Press **Back** to browse while the song plays.
 
 Press **Down** from **Now Playing**, then select **Shuffle On** or **Shuffle Off** to change the shuffle setting. The song you’re listening to keeps playing, and turning Shuffle off restores the original order of the remaining songs.
 

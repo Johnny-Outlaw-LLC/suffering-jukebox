@@ -101,6 +101,7 @@ sub clearCloudAccount()
     m.playlists = []
     m.browseTracks = []
     m.searchKeyboard.text = ""
+    clearHearts()
     clearLyrics()
 end sub
 
