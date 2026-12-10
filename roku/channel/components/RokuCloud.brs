@@ -121,7 +121,7 @@ sub showCloudLibrary(data as object)
             if track.track <> invalid then number = Right("0000" + StrI(track.track).Trim(), 4)
             sortKey = LCase(track.artist) + Chr(1) + track.artist + Chr(1) + LCase(album) + Chr(1) + album
             sortKey = sortKey + Chr(1) + disc + number + LCase(track.title)
-            m.tracks.Push({ id: track.id, title: track.title, artist: track.artist, album: album, art: track.artworkUrl, sortKey: sortKey })
+            m.tracks.Push({ id: track.id, title: track.title, artist: track.artist, album: album, art: track["artworkUrl"], sortKey: sortKey })
         end if
     end for
     m.tracks.SortBy("sortKey")
@@ -158,10 +158,11 @@ sub streamResolved(event as object)
         return
     end if
 
-    if data.streamFormat = invalid or data.streamFormat = ""
+    streamFormat = data["streamFormat"]
+    if streamFormat = invalid or streamFormat = ""
         m.playback.text = "This audio format can’t play on Roku"
         return
     end if
     loadLyrics(data.lyrics)
-    playUrl(m.queue[m.current].title, data.url, data.streamFormat)
+    playUrl(m.queue[m.current].title, data.url, streamFormat)
 end sub

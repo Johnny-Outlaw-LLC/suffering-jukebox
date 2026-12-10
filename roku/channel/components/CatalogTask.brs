@@ -19,7 +19,10 @@ sub fetchCatalog()
     if sent
         message = Wait(12000, port)
         if type(message) = "roUrlEvent"
-            m.top.result = { code: message.GetResponseCode(), data: ParseJson(message.GetString()) }
+            body = message.GetString()
+            data = invalid
+            if body <> "" then data = ParseJson(body)
+            m.top.result = { code: message.GetResponseCode(), data: data }
             return
         end if
         transfer.AsyncCancel()

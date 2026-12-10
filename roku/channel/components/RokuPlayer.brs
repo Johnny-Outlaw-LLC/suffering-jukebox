@@ -66,7 +66,7 @@ function playbackTime(seconds as double) as string
     whole = Int(seconds)
     minutes = Int(whole / 60)
     remainder = whole mod 60
-    return minutes.ToStr() + ":" + Right("0" + remainder.ToStr(), 2)
+    return minutes.ToStr() + ":" + Right("00" + remainder.ToStr(), 2)
 end function
 
 sub trackPositionChanged()
