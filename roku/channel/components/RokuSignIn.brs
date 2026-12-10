@@ -34,7 +34,7 @@ sub askEmail(note as string)
     if m.useExistingCode then message = "Enter the email address that received the code."
     messages = [message]
     if note <> "" then messages.Unshift(note)
-    dialog = signInKeyboard("Your email", "email", m.signInEmail, messages, ["Continue", "Cancel"])
+    dialog = keyboardDialog("Your email", "email", m.signInEmail, messages, ["Continue", "Cancel"])
     showAuthDialog(dialog, "email")
 end sub
 
@@ -52,11 +52,11 @@ end sub
 sub askPassword(note as string)
     messages = ["For " + m.signInEmail]
     if note <> "" then messages.Unshift(note)
-    dialog = signInKeyboard("Enter your password", "password", "", messages, ["Sign in", "Email me a code instead", "Cancel"])
+    dialog = keyboardDialog("Enter your password", "password", "", messages, ["Sign in", "Email me a code instead", "Cancel"])
     showAuthDialog(dialog, "password")
 end sub
 
-function signInKeyboard(title as string, domain as string, value as string, messages as object, buttons as object) as object
+function keyboardDialog(title as string, domain as string, value as string, messages as object, buttons as object) as object
     dialog = CreateObject("roSGNode", "StandardKeyboardDialog")
     dialog.title = title
     dialog.message = messages

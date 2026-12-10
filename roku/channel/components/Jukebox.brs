@@ -19,6 +19,7 @@ sub init()
     m.videoActive = false
     m.signInEmail = ""
     m.signInDigits = 4
+    initLyrics()
     m.menu.ObserveField("itemSelected", "selectRow")
     m.audio.ObserveField("state", "audioStateChanged")
     m.video.ObserveField("state", "videoStateChanged")
@@ -91,7 +92,10 @@ end sub
 
 sub showHome(focusIndex as integer)
     m.page = "home"
-    rows = [{ title: "Shuffle all" }]
+    rows = []
+    if m.tracks.Count() > 0 then rows.Push({ title: "Shuffle all", action: "shuffle" })
+    if m.top.cloud then rows.Push({ title: "Playlists", action: "playlists" })
+    rows.Push({ title: "Search", action: "search" })
     for each artist in m.artists
         rows.Push({ title: artist, artist: artist })
     end for
@@ -140,7 +144,12 @@ sub showMenu(title as string, context as string, rows as object, focusIndex as i
     m.menu.content = content
     m.menu.jumpToItem = focusIndex
     m.menu.visible = true
-    m.menu.SetFocus(true)
+    if rows.Count() > 0
+        m.menu.SetFocus(true)
+    else
+        m.top.SetFocus(true)
+    end if
+    m.lyricsFocused = false
     updateHelp()
 end sub
 
@@ -164,8 +173,14 @@ sub selectRow()
             cloudRequest("signout", "/api/sj-carplay-key", "DELETE", invalid)
         end if
     else if m.page = "home"
-        if index = 0
+        if row.action = "shuffle"
             startQueue(shuffledTracks(), 0)
+        else if row.action = "playlists"
+            m.browseHomeIndex = index
+            loadPlaylists()
+        else if row.action = "search"
+            m.browseHomeIndex = index
+            askSearch()
         else
             m.artist = row.artist
             m.artistIndex = index
@@ -186,6 +201,17 @@ sub selectRow()
         end if
     else if m.page = "album"
         startQueue(m.albumTracks, index)
+    else if m.page = "playlists"
+        m.playlistIndex = index
+        showPlaylist(m.playlists[index])
+    else if m.page = "playlist" or m.page = "search"
+        if row.action = "search"
+            askSearch()
+        else
+            startQueue(m.browseTracks, row.trackIndex)
+        end if
+    else if m.page = "playlistsRetry"
+        loadPlaylists()
     end if
 end sub
 
@@ -211,6 +237,7 @@ sub playTrack(index as integer)
     stopMedia()
     m.current = index
     track = m.queue[index]
+    clearLyrics()
     m.player.visible = true
     m.song.text = track.title
     m.credit.text = track.artist
@@ -281,6 +308,7 @@ sub audioStateChanged()
         m.playback.text = "Couldn’t play this track"
     else if state = "playing"
         m.playback.text = "Playing"
+        lyricPositionChanged()
     else if state = "paused"
         m.playback.text = "Paused"
     else if state = "buffering"
@@ -309,10 +337,18 @@ sub updateHelp()
         m.help.text = "OK  Select"
     end if
     if m.top.cloud and m.page = "home" then m.help.text = m.help.text + "     ·     *  Account"
+    if m.lyricsPanel.visible and not m.lyricsTimed
+        if m.lyricsFocused
+            m.help.text = "Up / Down  Scroll lyrics     ·     Left  Return to library"
+        else
+            m.help.text = m.help.text + "     ·     Right  Read lyrics"
+        end if
+    end if
 end sub
 
 function onKeyEvent(key as string, pressed as boolean) as boolean
     if not pressed then return false
+    if handleLyricsKey(key) then return true
     if key = "back"
         if m.videoActive
             stopMedia()
@@ -323,6 +359,10 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
             showHome(m.artistIndex)
         else if m.page = "account"
             showHome(0)
+        else if m.page = "playlist"
+            showPlaylists(m.playlistIndex)
+        else if m.page = "playlists" or m.page = "playlistsLoading" or m.page = "playlistsRetry" or m.page = "search"
+            showHome(m.browseHomeIndex)
         else
             return false
         end if

@@ -18,11 +18,9 @@ import {
   playlistSlugAvailable,
 } from "@/lib/playlist-slug";
 import { SITE_URL } from "@/lib/site";
+import { playlistEntries, visiblePlaylists } from "@/lib/playlist-browser";
 
 export const dynamic = "force-dynamic";
-
-// PostgREST's max-rows on this project. Asking for more per page is ignored.
-const TRACK_PAGE = 1000;
 
 const siteUrl = () => (process.env.NEXT_PUBLIC_SITE_URL || "https://sufferingjukebox.stream").replace(/\/$/, "");
 
@@ -102,65 +100,14 @@ export async function GET(req: NextRequest) {
       const sb = createSjServiceClient();
       const email = cleanEmail(user?.email);
 
-      const { data: publicRows } = await sb.schema(JUKEBOX_SCHEMA).from("playlists").select("*").eq("is_public", true).order("created_at", { ascending: false });
-      const { data: mine } = email
-        ? await sb.schema(JUKEBOX_SCHEMA).from("playlists").select("*").eq("user_email", email).order("created_at", { ascending: false })
-        : { data: [] };
-
-      // Named grants (not Public) — Shared with me.
-      const { data: grantRows } = email
-        ? await sb.schema(JUKEBOX_SCHEMA).from("playlist_grants").select("playlist_id").eq("principal", email).eq("can_view", true)
-        : { data: [] };
-      const grantIds = [...new Set((grantRows || []).map(x => x.playlist_id))];
-      const { data: shared } = grantIds.length
-        ? await sb.schema(JUKEBOX_SCHEMA).from("playlists").select("*").in("id", grantIds)
-        : { data: [] };
-
-      // Legacy playlist_access fallback if grants table was empty for an invite.
-      const { data: accessRows } = email
-        ? await sb.schema(JUKEBOX_SCHEMA).from("playlist_access").select("playlist_id").eq("recipient_email", email)
-        : { data: [] };
-      const accessIds = [...new Set((accessRows || []).map(x => x.playlist_id))];
-      const missingAccess = accessIds.filter(id => !grantIds.includes(id));
-      const { data: accessShared } = missingAccess.length
-        ? await sb.schema(JUKEBOX_SCHEMA).from("playlists").select("*").in("id", missingAccess)
-        : { data: [] };
-
-      // People this viewer has blocked (/api/sj-ugc): none of their playlists,
-      // public or shared, reach this viewer.
-      const { data: blockRows } = email
-        ? await sb.schema(JUKEBOX_SCHEMA).from("user_blocks").select("blocked_email").eq("blocker_email", email)
-        : { data: [] };
-      const blocked = new Set((blockRows || []).map(x => x.blocked_email));
-
-      const rows = [...(publicRows || []), ...(mine || []), ...(shared || []), ...(accessShared || [])]
-        .filter((row, i, all) => all.findIndex(x => x.id === row.id) === i)
-        .filter(row => !blocked.has(cleanEmail(row.user_email)));
-
-      const allGrants = await loadGrants(sb, rows.map(x => x.id));
+      const rows = await visiblePlaylists(sb, email);
+      const ids = rows.map((row) => row.id);
+      const [allGrants, tracks] = await Promise.all([loadGrants(sb, ids), playlistEntries(sb, ids)]);
       const grantsByPl = new Map<string, PlaylistGrant[]>();
       for (const g of allGrants) {
         const list = grantsByPl.get(g.playlist_id) || [];
         list.push(shapeGrantRow(g));
         grantsByPl.set(g.playlist_id, list);
-      }
-
-      // Paged: one query across every playlist on the page passed PostgREST's
-      // 1,000 row cap at 1,921 rows, and because it sorts by position the cut
-      // fell on the tail of every long playlist. An 87 song playlist opened
-      // with 47. The id tiebreak keeps the pages from overlapping.
-      const tracks: { id: string; playlist_id: string; track_id: string; position: number; added_by_email: string | null; added_by_name: string | null }[] = [];
-      const ids = rows.map(x => x.id);
-      for (let from = 0; ids.length; from += TRACK_PAGE) {
-        const { data, error } = await sb.schema(JUKEBOX_SCHEMA).from("playlist_tracks")
-          .select("id,playlist_id,track_id,position,added_by_email,added_by_name")
-          .in("playlist_id", ids)
-          .order("position")
-          .order("id")
-          .range(from, from + TRACK_PAGE - 1);
-        if (error) throw error;
-        tracks.push(...(data || []));
-        if (!data || data.length < TRACK_PAGE) break;
       }
 
       return NextResponse.json({

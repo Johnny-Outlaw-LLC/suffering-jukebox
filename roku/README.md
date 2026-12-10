@@ -2,6 +2,8 @@
 
 This local Roku channel browses music by artist and album. Pick a song to play the rest of the album in order, choose **Play all** in an artist’s library, or choose **Shuffle all** from the home screen. Use the Roku remote’s Play/Pause, Rewind, and Fast Forward buttons for audio playback, previous track, and next track. Videos use Roku’s full-screen player.
 
+Use **Search** to find a song, artist, or album in your library. **Playlists** shows playlists your account can open and plays the available audio in playlist order. Timed lyrics follow the song in **Now playing**. When lyrics have no timing, press **Right** to scroll through them with **Up** and **Down**, then press **Left** to return to the library.
+
 ## Stream your uploaded library
 
 ```bash

@@ -11,7 +11,8 @@ sub cloudRequest(action as string, path as string, method as string, body as dyn
     m.cloudTask.control = "run"
 end sub
 
-sub cloudResult()
+sub cloudResult(event as object)
+    if m.cloudTask = invalid or not event.GetRoSGNode().IsSameNode(m.cloudTask) then return
     result = m.cloudTask.result
     data = result.data
     action = m.cloudAction
@@ -32,6 +33,17 @@ sub cloudResult()
         else
             showCloudAccount("Couldn’t sign out. Try again in a moment.")
         end if
+    else if action = "playlists"
+        if m.page <> "playlistsLoading" then return
+        if result.code = 401
+            clearCloudAccount()
+            showSignIn("Sign in again to browse playlists.")
+        else if result.code = 200 and data <> invalid and type(data.playlists) = "roArray"
+            receivePlaylists(data.playlists)
+        else
+            m.page = "playlistsRetry"
+            showMenu("Playlists", "Couldn’t load playlists.", [{ title: "Try again" }], 0)
+        end if
     else
         emailSignInResult(action, result)
     end if
@@ -46,6 +58,11 @@ sub clearCloudAccount()
     m.queue = []
     m.current = -1
     m.player.visible = false
+    m.tracksById = {}
+    m.playlists = []
+    m.browseTracks = []
+    m.searchQuery = ""
+    clearLyrics()
 end sub
 
 sub showCloudAccount(message as string)
@@ -56,9 +73,10 @@ end sub
 sub showCloudLibrary(data as object)
     m.tracks = []
     m.artists = []
-    m.libraryName = "Your uploaded music"
+    m.tracksById = {}
+    m.libraryName = "Your music library"
     if data.account <> invalid and data.account.name <> invalid and data.account.name <> ""
-        m.libraryName = data.account.name + "’s uploaded music"
+        m.libraryName = data.account.name + "’s music library"
     end if
     for each track in data.tracks
         if track.source = "mine"
@@ -75,26 +93,25 @@ sub showCloudLibrary(data as object)
     end for
     m.tracks.SortBy("sortKey")
     for each track in m.tracks
+        m.tracksById[track.id] = track
         if m.artists.Count() = 0 or m.artists.Peek() <> track.artist then m.artists.Push(track.artist)
     end for
-    if m.tracks.Count() = 0
-        showCloudAccount("This account has no uploaded audio yet.")
-    else
-        showHome(0)
-    end if
+    if m.tracks.Count() = 0 then m.libraryName = "This account has no uploaded audio yet."
+    showHome(0)
 end sub
 
 sub resolveCloudStream(track as object)
     m.streamTask = CreateObject("roSGNode", "CatalogTask")
     m.streamTask.serverUrl = m.top.serverUrl
-    m.streamTask.path = "/api/sj-carplay-stream?track_id=" + track.id
+    m.streamTask.path = "/api/sj-carplay-stream?track_id=" + track.id + "&lyrics=1"
     m.streamTask.accessKey = m.top.accessKey
     m.streamTask.ObserveField("result", "streamResolved")
     m.streamTask.control = "run"
 end sub
 
-sub streamResolved()
+sub streamResolved(event as object)
     if m.streamTask = invalid or m.current < 0 then return
+    if not event.GetRoSGNode().IsSameNode(m.streamTask) then return
     result = m.streamTask.result
     data = result.data
     m.streamTask = invalid
@@ -117,5 +134,6 @@ sub streamResolved()
         m.playback.text = "This audio format can’t play on Roku"
         return
     end if
+    loadLyrics(data.lyrics)
     playUrl(m.queue[m.current].title, data.url, streamFormat)
 end sub

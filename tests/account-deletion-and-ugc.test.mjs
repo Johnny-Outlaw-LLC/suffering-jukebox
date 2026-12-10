@@ -31,8 +31,12 @@ test('account deletion keeps the shared sign-in and the owner account', () => {
 test('report and block act on the playlist owner the server looks up', () => {
   assert.match(ugcRoute, /from\("playlists"\)\.select\("id,name,user_email"\)/);
   assert.doesNotMatch(ugcRoute, /body\?\.(email|ownerEmail|reportedEmail)/);
-  assert.match(shareRoute, /from\("user_blocks"\)/);
-  assert.match(shareRoute, /!blocked\.has\(cleanEmail\(row\.user_email\)\)/);
+  const playlistBrowser = readRepoFile('src/lib/playlist-browser.ts');
+  const rokuPlaylists = readRepoFile('src/app/api/roku/playlists/route.ts');
+  assert.match(shareRoute, /await visiblePlaylists\(sb, email\)/);
+  assert.match(rokuPlaylists, /await visiblePlaylists\(sb, email\)/);
+  assert.match(playlistBrowser, /from\("user_blocks"\)/);
+  assert.match(playlistBrowser, /blocked\.has\(cleanEmail\(row\.user_email\)\)\) return false/);
 });
 
 test('Report / Block is offered only on somebody else\'s saved playlist', () => {

@@ -9,6 +9,19 @@ export type LrcCheck =
   | { ok: true; lrc: string; lines: number }
   | { ok: false; error: string };
 
+/** Same timestamp grammar as the dashboard's parseLRC. */
+export function parseLrcLines(lrc: string | null): { t: number; text: string }[] | null {
+  if (!lrc) return null;
+  const lines: { t: number; text: string }[] = [];
+  for (const raw of lrc.split("\n")) {
+    const match = raw.match(/^\s*\[(\d+):(\d+(?:\.\d+)?)\](.*)$/);
+    if (!match) continue;
+    const t = Number(match[1]) * 60 + Number(match[2]);
+    if (Number.isFinite(t)) lines.push({ t, text: match[3].trim() });
+  }
+  return lines.length ? lines : null;
+}
+
 export function parseLrcStrict(input: string): LrcCheck {
   if (input.length > LRC_MAX_CHARS) return { ok: false, error: "That is too much text to be lyrics." };
   const out: string[] = [];

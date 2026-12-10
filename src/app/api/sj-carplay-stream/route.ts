@@ -3,11 +3,24 @@ import { isUuid } from "@/lib/artist-rights";
 import { createB2DownloadUrl, sisterB2RedirectUrl } from "@/lib/b2-audio";
 import { createSjServiceClient } from "@/lib/sj-admin-auth";
 import { CARPLAY_URL_SECONDS, carKeyUser, carplayStoragePath } from "@/lib/carplay-library";
+import { loadTrackLyrics } from "@/lib/jukebox-db";
+import { LRC_MAX_LINES, parseLrcLines } from "@/lib/lrc";
 
 export const dynamic = "force-dynamic";
 
 function noStore(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store, max-age=0" } });
+}
+
+async function rokuLyrics(sb: ReturnType<typeof createSjServiceClient>, trackId: string) {
+  const { plain, synced } = await loadTrackLyrics(sb, trackId);
+  const timed = parseLrcLines(synced);
+  if (timed?.some((line) => line.text)) {
+    return { timed: true, lines: timed.sort((left, right) => left.t - right.t).slice(0, LRC_MAX_LINES) };
+  }
+  const lines = (plain?.trim() ?? "").split(/\r?\n/).slice(0, LRC_MAX_LINES)
+    .map((text) => ({ text: text.trim() }));
+  return lines.some((line) => line.text) ? { timed: false, lines } : null;
 }
 
 /// A fresh signed URL for one song, asked for by the phone at the moment the
@@ -42,8 +55,15 @@ export async function GET(req: NextRequest) {
     const userId = await carKeyUser(sb, req);
     const path = await carplayStoragePath(sb, trackId, userId);
     if (!path) return noStore({ ok: false, error: "Not available in CarPlay." }, 404);
-    const url = await createB2DownloadUrl(path, CARPLAY_URL_SECONDS);
-    return noStore({ ok: true, url, expiresIn: CARPLAY_URL_SECONDS });
+    const wantsLyrics = !!userId && req.nextUrl.searchParams.get("lyrics") === "1";
+    const [url, lyrics] = await Promise.all([
+      createB2DownloadUrl(path, CARPLAY_URL_SECONDS),
+      wantsLyrics ? rokuLyrics(sb, trackId).catch((error) => {
+        console.error("[roku:lyrics]", error);
+        return null;
+      }) : null,
+    ]);
+    return noStore({ ok: true, url, expiresIn: CARPLAY_URL_SECONDS, ...(wantsLyrics ? { lyrics } : {}) });
   } catch (error) {
     console.error("[sj-carplay-stream]", error);
     return noStore({ ok: false, error: "Could not authorize audio." }, 500);
