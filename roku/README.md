@@ -6,15 +6,15 @@ The library opens on the **Artists** cover grid. Press **Up** from the first row
 
 On an artist page, select **View Options** to switch between **Albums** and **All Tracks**. Both views start with **Shuffle All** and **Play All**. Albums are listed by release date, oldest first, with undated albums at the end. **Play All** and **All Tracks** follow that order and keep the disc and track sequence within each album.
 
-Use **Search** to find a song, artist, or album. Results update as you type on the on-screen keyboard. Press **Right** from its right edge to enter the results and **Left** to return to the keyboard. **Playlists** shows playable songs in their original order and hides lists with no playable songs. Open a playlist to choose **Shuffle All**, **Play All**, or a song. In Playlists, select **Sort & View** to switch between **Covers**, which combines album art from the playable tracks, and **Details**.
+Use **Search** to find a song, artist, or album. Results update as you type on the on-screen keyboard. Press **Right** from its right edge to enter the results and **Left** to return to the keyboard. **Playlists** shows playable songs in their original order and hides lists with no playable songs. Open a playlist to choose **Shuffle All**, **Play All**, or a song.
 
-Use **Sort Artists** or **Sort & View** in Playlists to sort by **Most Tracks**, **Favorites**, or **Most Recently Added**. Favorites ranks cards by the number of playable songs you’ve hearted. Recency uses the latest audio added for an artist or the playlist’s creation date.
+On **Artists** and **Playlists**, use **Sort** for **Most Tracks**, **Favorites**, and **Most Recently Added**. Use **View List** or **View Thumbnails** beside it to switch views. Favorites ranks entries by the number of playable songs you’ve hearted. Recency uses the latest audio added for an artist or the playlist’s creation date.
 
-In **Now Playing**, press **Down** and select **Skip Up Next** to remove the next song from the current queue while the current song keeps playing. Timed lyrics follow the song. For untimed lyrics, press **Right**, scroll with **Up** and **Down**, then press **Left** to return to the playback controls. Press **Back** to browse while the song plays.
+In **Now Playing**, press **Down** and select **Skip Up Next** to remove the next song from the current queue while the current song keeps playing. Timed lyrics follow the song. To scroll the lyrics yourself, press **Right**, use **Up** and **Down**, then press **Left** to return to the playback controls. A **No timing available** badge appears on untimed lyrics. Press **Back** to browse while the song plays.
 
-Press **Down** from **Now Playing**, then select **Settings** to turn **Shuffle Playback** on or off. The song you’re listening to keeps playing, and turning Shuffle off restores the original order of the remaining songs.
+Press **Down** from **Now Playing**, then select **Shuffle On** or **Shuffle Off** to change the shuffle setting. The song you’re listening to keeps playing, and turning Shuffle off restores the original order of the remaining songs.
 
-In **Settings → Take a Break**, choose **Song**, **Album**, or **Artist**, then choose **7**, **30**, **90**, or **180 days**. Roku skips that music in queues and shuffle, and saves the break to the same account the web player uses. You can still select a song on a temporary break directly, as on the web.
+Select **Take a Break**, choose **Song**, **Album**, or **Artist**, then choose **7**, **30**, **90**, or **180 days**. Roku skips that music in queues and shuffle, and saves the break to the same account the web player uses. You can still select a song on a temporary break directly, as on the web.
 
 ## Stream your uploaded library
 

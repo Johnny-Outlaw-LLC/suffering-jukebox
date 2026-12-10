@@ -3,6 +3,10 @@ sub init()
     m.libraryNav = m.top.FindNode("libraryNav")
     m.browseOptions = m.top.FindNode("browseOptions")
     m.browseOptions.ObserveField("buttonSelected", "selectBrowseOptions")
+    m.browseOptionsLabel = m.top.FindNode("browseOptionsLabel")
+    m.browseView = m.top.FindNode("browseView")
+    m.browseView.ObserveField("buttonSelected", "toggleBrowseView")
+    m.browseViewLabel = m.top.FindNode("browseViewLabel")
     m.heading = m.top.FindNode("heading")
     m.context = m.top.FindNode("context")
     m.help = m.top.FindNode("help")
@@ -52,7 +56,7 @@ sub loadLibrary()
     m.help.text = ""
     m.menu.visible = false
     m.libraryNav.visible = false
-    m.browseOptions.visible = false
+    updateBrowseOptions()
     m.searchPanel.visible = false
     if m.top.cloud
         cloudRequest("catalog", "/api/sj-carplay-library?device=roku", "GET", invalid)
@@ -152,7 +156,7 @@ sub showMenu(title as string, context as string, rows as object, focusIndex as i
         updateNavigationTab()
     end if
     m.menu.itemSize = [1096, 66]
-    if m.page = "albums" or m.page = "artist" or m.page = "playlists" then m.menu.itemSize = [1700, 66]
+    if m.page = "albums" or m.page = "artist" or m.page = "home" or m.page = "playlists" then m.menu.itemSize = [1700, 66]
     if m.page = "search"
         m.menu.translation = [830, 320]
         m.menu.itemSize = [990, 66]
@@ -203,6 +207,8 @@ sub selectRow()
         else
             cloudRequest("signout", "/api/sj-carplay-key", "DELETE", invalid)
         end if
+    else if m.page = "home"
+        chooseArtist(index)
     else if m.page = "artist" and m.artistMode = "tracks"
         startQueue(m.browseTracks, row.trackIndex, row.action = "shuffle", row.action = invalid)
     else if m.page = "artist" or m.page = "albums"
@@ -215,16 +221,8 @@ sub selectRow()
         startQueue(m.albumTracks, index, false, true)
     else if m.page = "playlists"
         choosePlaylist(index)
-    else if m.page = "playlistView"
-        if row.action = "nowPlaying"
-            showPlaylists(m.playlistIndex)
-            showNowPlaying()
-        else if Left(row.action, 5) = "sort:"
-            selectBrowseSort("playlist", row.action)
-        else
-            savePlaylistMode(row.action)
-            showPlaylists(m.playlistIndex)
-        end if
+    else if m.page = "playlistSort"
+        selectBrowseSort("playlist", row.action)
     else if m.page = "playlist" or m.page = "search"
         startQueue(m.browseTracks, row.trackIndex, row.action = "shuffle", row.action = invalid)
     else if m.page = "playlistsRetry"
@@ -373,12 +371,16 @@ end sub
 
 sub updateHelp()
     m.help.text = "OK  Select"
-    if m.browseOptions.visible and not m.browseOptions.HasFocus() and not m.libraryNav.IsInFocusChain()
-        m.help.text = m.help.text + "     ·     Up  " + m.browseOptions.text
+    browseControlFocused = m.browseOptions.HasFocus() or m.browseView.HasFocus()
+    if m.browseOptions.visible and not browseControlFocused and not m.libraryNav.IsInFocusChain()
+        m.help.text = m.help.text + "     ·     Up  " + m.browseOptionsLabel.text
     else if m.libraryNav.visible
         m.help.text = m.help.text + "     ·     Up  Navigation"
     end if
-    if m.browseOptions.visible and m.browseOptions.HasFocus() then m.help.text = m.help.text + "     ·     Down  Browse"
+    if browseControlFocused
+        if m.browseView.visible then m.help.text = m.help.text + "     ·     Left / Right  Options"
+        m.help.text = m.help.text + "     ·     Down  Browse"
+    end if
     if m.page = "search"
         if m.searchKeyboard.IsInFocusChain()
             m.help.text = "OK  Type    ·    Right edge  Results    ·    Back  Library"
@@ -387,18 +389,18 @@ sub updateHelp()
         end if
     end if
     if m.current >= 0 then m.help.text = m.help.text + "     ·     Play/Pause"
-    m.playerHelp.text = "Back  Library    ·    OK / Play  Pause    ·    Rewind / Fast Forward  Previous / Next"
-    if m.lyricsPanel.visible and not m.lyricsTimed and m.nowPlaying
+    m.playerHelp.text = "Back  Library    ·    OK / Play  Pause    ·    Rewind / Fast Forward  Tracks"
+    if m.lyricsPanel.visible and m.lyricsScrollbar.visible and m.nowPlaying
         if m.lyricsFocused
             m.playerHelp.text = "Up / Down  Scroll lyrics     ·     Left  Playback controls     ·     Back  Library"
         else
-            m.playerHelp.text = m.playerHelp.text + "     ·     Right  Read lyrics"
+            m.playerHelp.text = m.playerHelp.text + "     ·     Right  Lyrics"
         end if
     end if
-    if m.skipNext.HasFocus() or m.playbackSettings.HasFocus()
+    if playbackControlFocused()
         m.playerHelp.text = "Left / Right  Playback controls    ·    OK  Select    ·    Up  Now Playing"
     else if not m.lyricsFocused
-        m.playerHelp.text = m.playerHelp.text + "    ·    Down  Playback controls"
+        m.playerHelp.text = m.playerHelp.text + "    ·    Down  Controls"
     end if
 end sub
 
@@ -427,7 +429,7 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
             showHome(m.homeArtistIndex)
         else if m.page = "playlist"
             showPlaylists(m.playlistIndex)
-        else if m.page = "playlistView"
+        else if m.page = "playlistSort"
             showPlaylists(m.playlistIndex)
         else if m.page = "playlists" or m.page = "playlistsLoading" or m.page = "playlistsRetry" or m.page = "search"
             showHome(m.homeArtistIndex)
@@ -442,7 +444,7 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
         showNowPlaying()
         return true
     end if
-    if key = "play" or (key = "OK" and m.nowPlaying and not m.lyricsFocused and not m.skipNext.HasFocus() and not m.playbackSettings.HasFocus())
+    if key = "play" or (key = "OK" and m.nowPlaying and not m.lyricsFocused and not playbackControlFocused())
         if m.audio.state = "playing"
             m.audio.control = "pause"
         else if m.audio.state = "paused"

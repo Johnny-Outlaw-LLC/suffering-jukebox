@@ -180,10 +180,7 @@ sub selectCover()
     if not m.coverGrid.visible then return
     index = m.coverGrid.itemSelected
     if m.page = "home"
-        if index < 0 or index >= m.artists.Count() then return
-        m.homeArtistIndex = index
-        m.artist = m.artists[index].title
-        showArtist(0)
+        chooseArtist(index)
     else if m.page = "albums"
         chooseAlbum(index)
     end if

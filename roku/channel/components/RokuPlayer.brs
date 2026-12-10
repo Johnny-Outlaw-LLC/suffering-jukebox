@@ -11,8 +11,12 @@ sub initPlayer()
     m.nextTitle = m.top.FindNode("nextTitle")
     m.skipNext = m.top.FindNode("skipNext")
     m.skipNext.ObserveField("buttonSelected", "skipUpNext")
-    m.playbackSettings = m.top.FindNode("playbackSettings")
-    m.playbackSettings.ObserveField("buttonSelected", "showPlaybackSettings")
+    m.shuffleButton = m.top.FindNode("shuffleButton")
+    m.shuffleButton.ObserveField("buttonSelected", "toggleQueueShuffle")
+    m.shuffleLabel = m.top.FindNode("shuffleLabel")
+    m.breakButton = m.top.FindNode("breakButton")
+    m.breakButton.ObserveField("buttonSelected", "showBreakScopes")
+    m.breakLabel = m.top.FindNode("breakLabel")
     m.playbackBreaks = {}
     m.breakRefreshTimer = m.top.FindNode("breakRefreshTimer")
     m.breakRefreshTimer.ObserveField("fire", "refreshPlaybackBreaks")
@@ -84,15 +88,20 @@ end sub
 sub updateUpNext()
     nextIndex = playableQueueIndex(m.queue, m.current + 1, 1, false)
     hasNext = m.current >= 0 and nextIndex >= 0
-    if not hasNext and m.skipNext.HasFocus() then m.playbackSettings.SetFocus(true)
+    if not hasNext and m.skipNext.HasFocus() then m.shuffleButton.SetFocus(true)
     m.skipNext.visible = hasNext
+    m.shuffleLabel.text = "Shuffle Off"
+    if m.shufflePlayback then m.shuffleLabel.text = "Shuffle On"
+    m.shuffleButton.text = m.shuffleLabel.text
+    m.breakButton.visible = m.top.cloud and m.current >= 0
+    m.breakLabel.visible = m.breakButton.visible
     m.nextTitle.width = 0
     m.nextTitle.text = "End of queue"
     if hasNext
         track = m.queue[nextIndex]
         m.nextTitle.text = rokuDisplayText(track.title + "  ·  " + track.artist)
-        ' Leave space for both controls when the title overflows.
-        if m.nextTitle.localBoundingRect().width > 990 then m.nextTitle.width = 990
+        ' Leave room for Skip, Shuffle, and Take a Break.
+        if m.nextTitle.localBoundingRect().width > 690 then m.nextTitle.width = 690
     end if
 end sub
 
@@ -130,20 +139,23 @@ end function
 
 function handlePlaybackControlKey(key as string) as boolean
     if not m.nowPlaying or m.lyricsFocused or m.playbackDialog <> invalid then return false
-    skipFocused = m.skipNext.HasFocus()
-    settingsFocused = m.playbackSettings.HasFocus()
-    if key = "down" and not skipFocused and not settingsFocused
-        if m.skipNext.visible
-            m.skipNext.SetFocus(true)
-        else
-            m.playbackSettings.SetFocus(true)
-        end if
-    else if key = "up" and (skipFocused or settingsFocused)
+    controls = []
+    if m.skipNext.visible then controls.Push(m.skipNext)
+    controls.Push(m.shuffleButton)
+    if m.breakButton.visible then controls.Push(m.breakButton)
+    index = -1
+    for position = 0 to controls.Count() - 1
+        if controls[position].HasFocus() then index = position
+    end for
+
+    if key = "down" and index < 0
+        controls[0].SetFocus(true)
+    else if key = "up" and index >= 0
         m.player.SetFocus(true)
-    else if key = "right" and (skipFocused or settingsFocused)
-        m.playbackSettings.SetFocus(true)
-    else if key = "left" and settingsFocused and m.skipNext.visible
-        m.skipNext.SetFocus(true)
+    else if key = "right" and index >= 0
+        if index + 1 < controls.Count() then controls[index + 1].SetFocus(true)
+    else if key = "left" and index >= 0
+        if index > 0 then controls[index - 1].SetFocus(true)
     else
         return false
     end if
@@ -151,19 +163,9 @@ function handlePlaybackControlKey(key as string) as boolean
     return true
 end function
 
-sub showPlaybackSettings()
-    if not m.nowPlaying or m.playbackDialog <> invalid then return
-    label = "Turn Shuffle On"
-    status = "Shuffle Playback is off."
-    if m.shufflePlayback
-        label = "Turn Shuffle Off"
-        status = "Shuffle Playback is on."
-    end if
-    buttons = [label]
-    if m.top.cloud and m.current >= 0 then buttons.Push("Take a Break")
-    buttons.Push("Close")
-    openPlaybackDialog("Now Playing settings", [status], buttons, "settings")
-end sub
+function playbackControlFocused() as boolean
+    return m.skipNext.HasFocus() or m.shuffleButton.HasFocus() or m.breakButton.HasFocus()
+end function
 
 sub showPlaybackNotice(title as string, message as string)
     openPlaybackDialog(title, [message], ["Close"], "notice")
@@ -175,28 +177,20 @@ sub openPlaybackDialog(title as string, message as object, buttons as object, ki
     dialog.title = title
     dialog.message = message
     dialog.buttons = buttons
-    dialog.ObserveField("buttonSelected", "playbackSettingSelected")
-    dialog.ObserveField("wasClosed", "playbackSettingsClosed")
+    dialog.ObserveField("buttonSelected", "playbackDialogSelected")
+    dialog.ObserveField("wasClosed", "playbackDialogClosed")
     m.playbackDialog = dialog
     m.playbackDialogKind = kind
     if previous <> invalid then previous.close = true
     m.top.dialog = dialog
 end sub
 
-sub playbackSettingSelected(event as object)
+sub playbackDialogSelected(event as object)
     dialog = event.GetRoSGNode()
     if m.playbackDialog = invalid or not dialog.IsSameNode(m.playbackDialog) then return
     index = dialog.buttonSelected
     if index < 0 or index >= dialog.buttons.Count() then return
-    if m.playbackDialogKind = "settings" and m.nowPlaying and m.current >= 0
-        if index = 0
-            toggleQueueShuffle()
-        else if dialog.buttons[index] = "Take a Break"
-            m.breakTarget = m.queue[m.current]
-            showBreakScopes()
-            return
-        end if
-    else if m.playbackDialogKind = "breakScope"
+    if m.playbackDialogKind = "breakScope"
         m.breakScope = m.breakScopes[index]
         openPlaybackDialog("How long?", ["Choose how long to skip this music."], ["7 Days", "30 Days", "90 Days", "180 Days"], "breakDuration")
         return
@@ -207,17 +201,23 @@ sub playbackSettingSelected(event as object)
     dialog.close = true
 end sub
 
-sub playbackSettingsClosed(event as object)
+sub playbackDialogClosed(event as object)
     if m.playbackDialog = invalid or not event.GetRoSGNode().IsSameNode(m.playbackDialog) then return
     m.playbackDialog = invalid
     if m.nowPlaying
-        m.playbackSettings.SetFocus(true)
+        if m.breakButton.visible
+            m.breakButton.SetFocus(true)
+        else
+            m.shuffleButton.SetFocus(true)
+        end if
     else
         focusBrowser()
     end if
 end sub
 
 sub showBreakScopes()
+    if not m.nowPlaying or m.current < 0 or m.playbackDialog <> invalid or m.breakTask <> invalid then return
+    m.breakTarget = m.queue[m.current]
     m.breakScopes = ["song"]
     buttons = ["Song"]
     if m.breakTarget.albumId <> invalid

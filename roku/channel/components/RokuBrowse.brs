@@ -11,6 +11,7 @@ sub initMosaicGrid()
     m.playlistMode = m.sessionRegistry.Read("playlistView")
     if m.playlistMode <> "covers" then m.playlistMode = "details"
     m.artistSort = m.sessionRegistry.Read("artistSort")
+    m.artistBrowseView = m.sessionRegistry.Read("artistBrowseView")
     m.playlistSort = m.sessionRegistry.Read("playlistSort")
 end sub
 
@@ -119,18 +120,6 @@ sub choosePlaylist(index as integer)
     showPlaylist(m.playlists[index])
 end sub
 
-sub showPlaylistViewOptions()
-    m.playlistIndex = activeBrowseControl().itemFocused
-    if m.playlistIndex < 0 then m.playlistIndex = 0
-    m.page = "playlistView"
-    rows = [{title: "Covers", action: "covers"}, {title: "Details", action: "details"}]
-    rows.Append(browseSortChoices())
-    if m.current >= 0 then rows.Push({title: "Now Playing", action: "nowPlaying"})
-    selectedTitle = "Details"
-    if m.playlistMode = "covers" then selectedTitle = "Covers"
-    showMenu("Playlist view", selectedTitle + "  ·  " + browseSortTitle(m.playlistSort), rows, 0)
-end sub
-
 function browseSortChoices() as object
     return [
         { title: "Default Order", action: "sort:default" }
@@ -174,41 +163,84 @@ function sortBrowseItems(items as object, mode as string) as object
     return ordered
 end function
 
-sub showArtistSortOptions()
-    if m.coverGrid.itemFocused >= 0 then m.homeArtistIndex = m.coverGrid.itemFocused
-    m.page = "artistSort"
+sub showBrowseSortOptions(title as string, mode as string)
     choices = browseSortChoices()
     selected = 0
     for index = 0 to choices.Count() - 1
-        if choices[index].action = "sort:" + m.artistSort then selected = index
+        if choices[index].action = "sort:" + mode then selected = index
     end for
-    showMenu("Sort Artists", browseSortTitle(m.artistSort), choices, selected)
+    showMenu(title, browseSortTitle(mode), choices, selected)
 end sub
 
 sub updateBrowseOptions()
     title = ""
+    viewTitle = ""
     if m.libraryReady
         if m.page = "playlists" and m.playlists.Count() > 0
-            title = "Sort & View"
+            title = "Sort"
+            viewTitle = "View Thumbnails"
+            if m.playlistMode = "covers" then viewTitle = "View List"
         else if m.page = "home" and m.artists.Count() > 0
-            title = "Sort Artists"
+            title = "Sort"
+            viewTitle = "View List"
+            if m.artistBrowseView = "details" then viewTitle = "View Thumbnails"
         else if m.page = "artist" or m.page = "albums"
             title = "View Options"
         end if
     end if
+    left = 1600
+    if viewTitle <> "" then left = 1310
+    m.browseOptions.translation = [left, 266]
+    m.browseOptionsLabel.translation = m.browseOptions.translation
     m.browseOptions.text = title
+    m.browseOptionsLabel.text = title
     m.browseOptions.visible = title <> ""
+    m.browseOptionsLabel.visible = m.browseOptions.visible
+    m.browseView.text = viewTitle
+    m.browseViewLabel.text = viewTitle
+    m.browseView.visible = viewTitle <> ""
+    m.browseViewLabel.visible = m.browseView.visible
 end sub
 
 sub selectBrowseOptions()
     if m.nowPlaying or not m.browseOptions.visible or not m.browseOptions.HasFocus() then return
     if m.page = "playlists"
-        showPlaylistViewOptions()
+        m.playlistIndex = activeBrowseIndex()
+        m.page = "playlistSort"
+        showBrowseSortOptions("Sort Playlists", m.playlistSort)
     else if m.page = "home"
-        showArtistSortOptions()
+        m.homeArtistIndex = activeBrowseIndex()
+        m.page = "artistSort"
+        showBrowseSortOptions("Sort Artists", m.artistSort)
     else
         showAlbumViewOptions()
     end if
+end sub
+
+function activeBrowseIndex() as integer
+    control = activeBrowseControl()
+    if control = invalid or control.itemFocused < 0 then return 0
+    return control.itemFocused
+end function
+
+sub toggleBrowseView()
+    if m.nowPlaying or not m.browseView.visible or not m.browseView.HasFocus() then return
+    index = activeBrowseIndex()
+    if m.page = "home"
+        mode = "details"
+        if m.artistBrowseView = "details" then mode = "covers"
+        m.artistBrowseView = mode
+        m.sessionRegistry.Write("artistBrowseView", mode)
+        m.sessionRegistry.Flush()
+        showHome(index)
+    else if m.page = "playlists"
+        mode = "details"
+        if m.playlistMode = "details" then mode = "covers"
+        savePlaylistMode(mode)
+        showPlaylists(index)
+    end if
+    m.browseView.SetFocus(true)
+    updateHelp()
 end sub
 
 sub selectBrowseSort(kind as string, action as string)
@@ -335,12 +367,27 @@ sub showHome(focusIndex as integer)
     end if
     m.homeArtistIndex = 0
     if focusIndex >= 0 and focusIndex < m.artists.Count() then m.homeArtistIndex = focusIndex
+    if m.artistBrowseView = "details"
+        rows = []
+        for each artist in m.artists
+            rows.Push({ title: artist.title + "  ·  " + songCount(artist.count) })
+        end for
+        showMenu("Artists", browseSortTitle(m.artistSort), rows, m.homeArtistIndex)
+        return
+    end if
     showMenu("Artists", browseSortTitle(m.artistSort), [], 0)
     cards = []
     for each artist in m.artists
         cards.Push({ title: artist.title, art: artist.art, subtitle: songCount(artist.count) })
     end for
     showCoverGrid(cards, m.homeArtistIndex)
+end sub
+
+sub chooseArtist(index as integer)
+    if index < 0 or index >= m.artists.Count() then return
+    m.homeArtistIndex = index
+    m.artist = m.artists[index].title
+    showArtist(0)
 end sub
 
 sub buildLibraryNavigation()
@@ -395,7 +442,8 @@ sub updateNavigationTab()
 end sub
 
 sub focusLibraryNavigation()
-    if m.page = "home" and m.coverGrid.HasFocus() then m.homeArtistIndex = m.coverGrid.itemFocused
+    control = activeBrowseControl()
+    if m.page = "home" and control <> invalid and control.HasFocus() then m.homeArtistIndex = activeBrowseIndex()
     for index = 0 to m.navActions.Count() - 1
         if m.navActions[index].action = m.navSection
             m.navIndex = index
@@ -443,13 +491,21 @@ function handleLibraryNavigation(key as string) as boolean
             updateHelp()
             return true
         end if
-    else if m.browseOptions.HasFocus()
+    else if m.browseOptions.HasFocus() or m.browseView.HasFocus()
         if key = "up"
             focusLibraryNavigation()
             updateHelp()
             return true
         else if key = "down" and control <> invalid
             control.SetFocus(true)
+            updateHelp()
+            return true
+        else if key = "right" and m.browseOptions.HasFocus() and m.browseView.visible
+            m.browseView.SetFocus(true)
+            updateHelp()
+            return true
+        else if key = "left" and m.browseView.HasFocus()
+            m.browseOptions.SetFocus(true)
             updateHelp()
             return true
         end if

@@ -1,6 +1,10 @@
 sub initLyrics()
     m.lyricsPanel = m.top.FindNode("lyricsPanel")
     m.lyricsTitle = m.top.FindNode("lyricsTitle")
+    m.lyricsBadge = m.top.FindNode("lyricsBadge")
+    m.lyricsScrollbar = m.top.FindNode("lyricsScrollbar")
+    m.lyricsScrollRail = m.top.FindNode("lyricsScrollRail")
+    m.lyricsScrollThumb = m.top.FindNode("lyricsScrollThumb")
     m.lyricLabels = []
     for index = 0 to 4
         label = m.top.FindNode("lyric" + index.ToStr())
@@ -26,11 +30,7 @@ sub loadLyrics(data as dynamic)
     m.lyrics = data.lines
     m.lyricsTimed = data.timed = true
     m.lyricsPanel.visible = true
-    if m.lyricsTimed
-        m.lyricsTitle.text = "Lyrics"
-    else
-        m.lyricsTitle.text = "Lyrics · no timing available"
-    end if
+    m.lyricsBadge.visible = not m.lyricsTimed
     paintLyrics()
     updateHelp()
 end sub
@@ -56,8 +56,27 @@ sub lyricPositionChanged()
     active = currentLyricIndex(m.lyrics, m.audio.position)
     if active = m.activeLyric then return
     m.activeLyric = active
+    if m.lyricsFocused then return
     m.lyricOffset = boundedLyricOffset(active - 2, m.lyrics.Count(), m.lyricLabels.Count())
     paintLyrics()
+end sub
+
+function lyricScrollbar(offset as integer, total as integer, rows as integer, railHeight as float) as object
+    if total <= rows then return invalid
+    height = railHeight * rows / total
+    if height < 36 then height = 36
+    offset = boundedLyricOffset(offset, total, rows)
+    return { height: height, top: (railHeight - height) * offset / (total - rows) }
+end function
+
+sub paintLyricScrollbar()
+    thumb = lyricScrollbar(m.lyricOffset, m.lyrics.Count(), m.lyricLabels.Count(), m.lyricsScrollRail.height)
+    m.lyricsScrollbar.visible = thumb <> invalid
+    if thumb = invalid then return
+    m.lyricsScrollThumb.height = thumb.height
+    m.lyricsScrollThumb.translation = [0, thumb.top]
+    m.lyricsScrollThumb.color = "0xC18AAEFF"
+    if m.lyricsFocused then m.lyricsScrollThumb.color = "0xF0AFCDFF"
 end sub
 
 sub paintLyrics()
@@ -76,13 +95,15 @@ sub paintLyrics()
             end if
         end if
     end for
+    paintLyricScrollbar()
 end sub
 
 function handleLyricsKey(key as string) as boolean
-    if not m.nowPlaying or not m.lyricsPanel.visible or m.lyricsTimed then return false
+    if not m.nowPlaying or not m.lyricsPanel.visible or not m.lyricsScrollbar.visible then return false
     if key = "right" and not m.lyricsFocused
         m.lyricsFocused = true
         m.lyricsPanel.SetFocus(true)
+        paintLyricScrollbar()
         updateHelp()
         return true
     end if
@@ -90,6 +111,8 @@ function handleLyricsKey(key as string) as boolean
     if key = "left"
         m.lyricsFocused = false
         m.player.SetFocus(true)
+        if m.lyricsTimed then m.lyricOffset = boundedLyricOffset(m.activeLyric - 2, m.lyrics.Count(), m.lyricLabels.Count())
+        paintLyrics()
         updateHelp()
         return true
     else if key = "up" or key = "down"
