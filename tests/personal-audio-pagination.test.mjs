@@ -62,3 +62,38 @@ test('background availability and quota include uploads beyond the first 1,000 r
   assert.equal(response.status, 200);
   assert.deepEqual((await response.json()).trackIds, rows.map(row => row.track_id));
 });
+
+test('My Jukebox includes older saved tracks in libraries over 1,000 songs', async () => {
+  const rows = Array.from({ length: 1_175 }, (_, index) => ({
+    id: String(index),
+    title: `Song ${index}`,
+    catalog_track_id: `track-${index}`,
+  }));
+  const ranges = [];
+  const orders = [];
+  const query = {
+    select: () => query,
+    eq(column, value) {
+      assert.equal(column, 'jukebox_id');
+      assert.equal(value, 'library');
+      return query;
+    },
+    order(column, options) {
+      assert.equal(options.ascending, false);
+      orders.push(column);
+      return query;
+    },
+    async range(from, to) {
+      ranges.push([from, to]);
+      return { data: rows.slice(from, to + 1), error: null };
+    },
+  };
+  const myJukebox = loadTs('src/lib/my-jukebox.ts', {
+    'sj-admin-auth': { JUKEBOX_SCHEMA: 'jukebox' },
+    'jukebox-db': {},
+  });
+  const items = await myJukebox.loadLibrary({ schema: () => ({ from: () => query }) }, 'library');
+  assert.deepEqual(items.map(item => item.catalogTrackId), rows.map(row => row.catalog_track_id));
+  assert.deepEqual(ranges, [[0, 499], [500, 999], [1000, 1499]]);
+  assert.deepEqual(orders, ['created_at', 'id', 'created_at', 'id', 'created_at', 'id']);
+});

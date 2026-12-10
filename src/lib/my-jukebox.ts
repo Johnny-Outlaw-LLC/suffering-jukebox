@@ -66,13 +66,22 @@ export async function ownerMyJukebox(req: NextRequest): Promise<
 }
 
 export async function loadLibrary(sb: ServiceClient, jukeboxId: string): Promise<LibraryItem[]> {
-  const { data, error } = await T(sb, "my_jukebox_items")
-    .select(ITEM_SELECT)
-    .eq("jukebox_id", jukeboxId)
-    .order("created_at", { ascending: false })
-    .limit(3000);
-  if (error) throw error;
-  return (data ?? []).map(shapeItem);
+  const items: LibraryItem[] = [];
+  const pageSize = 500;
+  const limit = 3000;
+  for (let from = 0; from < limit; from += pageSize) {
+    const { data, error } = await T(sb, "my_jukebox_items")
+      .select(ITEM_SELECT)
+      .eq("jukebox_id", jukeboxId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + pageSize - 1);
+    if (error) throw error;
+    const page = data ?? [];
+    items.push(...page.map(shapeItem));
+    if (page.length < pageSize) break;
+  }
+  return items;
 }
 
 type CatalogRow = {
