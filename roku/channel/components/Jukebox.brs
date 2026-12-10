@@ -249,7 +249,6 @@ sub playTrack(index as integer)
     m.art.uri = libraryArt(track.art)
     m.dockArt.uri = m.art.uri
     m.dockTitle.text = m.song.text + "  ·  " + rokuDisplayText(track.artist)
-    updateUpNext()
     resetPlaybackProgress()
     m.playback.text = "Loading…"
     showNowPlaying()

@@ -54,6 +54,7 @@ sub showNowPlaying()
     m.loadingScreen.visible = false
     m.lyricsFocused = false
     m.player.SetFocus(true)
+    updateUpNext()
     updateHelp()
 end sub
 
@@ -78,10 +79,13 @@ sub updateUpNext()
     hasNext = m.current >= 0 and nextIndex < m.queue.Count()
     if not hasNext and m.skipNext.HasFocus() then m.player.SetFocus(true)
     m.skipNext.visible = hasNext
+    m.nextTitle.width = 0
     m.nextTitle.text = "End of queue"
     if hasNext
         track = m.queue[nextIndex]
         m.nextTitle.text = rokuDisplayText(track.title + "  ·  " + track.artist)
+        ' Leave space for the button and the row's right inset when the title overflows.
+        if m.nextTitle.localBoundingRect().width > 1220 then m.nextTitle.width = 1220
     end if
 end sub
 
