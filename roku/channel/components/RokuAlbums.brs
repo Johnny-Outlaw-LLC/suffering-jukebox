@@ -111,11 +111,12 @@ sub showAlbumCollection(title as string, albums as object, focusIndex as integer
 end sub
 
 function artistAlbumCards(albums as object) as object
+    ' Collect the collage before iterating again because Roku arrays share an enumeration cursor.
+    covers = mosaicCovers(albums)
+    if covers.Count() = 0 then covers = ["pkg:/images/shuffle.png"]
     cards = []
     for each album in albums
         if album.action = "playArtist"
-            covers = mosaicCovers(albums)
-            if covers.Count() = 0 then covers = ["pkg:/images/shuffle.png"]
             cards.Push({ title: album.title, subtitle: "", covers: covers })
         else
             cards.Push({ title: album.title, subtitle: songCount(album.count), covers: [libraryArt(album.art)] })
