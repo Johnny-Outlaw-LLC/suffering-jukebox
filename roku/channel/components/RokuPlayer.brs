@@ -314,13 +314,6 @@ sub playbackBreakSaved(event as object)
     else
         updateUpNext()
     end if
-    if m.nowPlaying
-        if data.until = 0
-            showPlaybackNotice("Never play again", "This music won’t play again on your Roku or web queues.")
-        else
-            showPlaybackNotice("Playback break saved", "The break applies to your Roku and web queues.")
-        end if
-    end if
 end sub
 
 sub toggleQueueShuffle()
