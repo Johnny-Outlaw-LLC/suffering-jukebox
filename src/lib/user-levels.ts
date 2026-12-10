@@ -15,7 +15,7 @@ export const USER_STORAGE_LIMITS: Record<UserLevel, number> = {
   free: SJ_STORAGE_FOR_EVERYONE,
   standard: SJ_STORAGE_FOR_EVERYONE,
   premium: SJ_STORAGE_FOR_EVERYONE,
-  admin: 10 * 1024 * 1024 * 1024,
+  admin: 20 * 1024 * 1024 * 1024,
 };
 
 export function normalizeUserLevel(value: unknown): UserLevel | null {

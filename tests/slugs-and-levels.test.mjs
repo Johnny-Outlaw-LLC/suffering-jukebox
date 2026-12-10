@@ -64,8 +64,8 @@ test('audio storage is 500 MB for everyone while the site is being built out', (
   assert.equal(levels.USER_STORAGE_LIMITS.premium, 500 * MB);
 });
 
-test('admin keeps its ceiling because it is staff tooling, not a product tier', () => {
-  assert.equal(levels.USER_STORAGE_LIMITS.admin, 10 * 1024 * 1024 * 1024);
+test('admin accounts have 20 GB of private audio storage', () => {
+  assert.equal(levels.USER_STORAGE_LIMITS.admin, 20 * 1024 * 1024 * 1024);
 });
 
 test('the level ladder still exists, so restoring tiers is a change to numbers', () => {
