@@ -80,6 +80,12 @@ test('a Roku heart is one heart row for the signed-in account, on a song it can 
   assert.deepEqual(await response.json(), { ok: true, hearts: 3, mine: 2 });
   assert.equal((await hearts.POST(post({ ...body, deviceId: 'roku-' }))).status, 200);
   assert.equal(inserts.at(-1).device_id, 'roku');
+  // The Roku's FormatJson can lowercase keys; that was "Invalid track" on the TV.
+  const lowered = { trackid: trackId, deviceid: 'roku-abcdef123456', positionms: 5000 };
+  assert.equal((await hearts.POST(post(lowered))).status, 200);
+  assert.deepEqual(inserts.at(-1), {
+    track_id: trackId, reaction: 'heart', user_id: 'listener', device_id: 'roku-abcdef123456', position_ms: 5000,
+  });
 
   await hearts.POST(post({ ...body, positionMs: null }));
   assert.equal(inserts.at(-1).position_ms, null);

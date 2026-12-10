@@ -131,7 +131,12 @@ sub sendNextHeart()
     m.heartSendTask.path = "/api/roku/hearts"
     m.heartSendTask.method = "POST"
     m.heartSendTask.accessKey = m.top.accessKey
-    m.heartSendTask.requestBody = FormatJson({ trackId: press.trackId, deviceId: m.heartDeviceId, positionMs: press.positionMs })
+    body = {}
+    body.SetModeCaseSensitive()
+    body["trackId"] = press.trackId
+    body["deviceId"] = m.heartDeviceId
+    body["positionMs"] = press.positionMs
+    m.heartSendTask.requestBody = FormatJson(body)
     m.heartSendTask.ObserveField("result", "heartSaved")
     m.heartSendTask.control = "run"
 end sub

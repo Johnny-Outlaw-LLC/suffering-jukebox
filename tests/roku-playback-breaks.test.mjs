@@ -92,6 +92,11 @@ test('Roku writes breaks only for the authenticated account and for accessible c
     });
     assert.deepEqual(await response.json(), { ok: true, until: 0 });
   }
+  // The Roku's FormatJson can lowercase keys; trackid must still be read.
+  const lowered = await breaks.POST({ json: async () => ({ trackid: trackId, scope: 'album', days: 30 }) });
+  assert.equal(lowered.status, 200);
+  assert.equal(writes.at(-1).p_track_id, trackId);
+  assert.equal(writes.at(-1).p_scope, 'album');
   assert.deepEqual(await (await breaks.GET({})).json(), { ok: true, breaks: { [trackId]: 0 } });
 });
 

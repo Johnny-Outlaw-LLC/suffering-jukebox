@@ -249,7 +249,13 @@ sub requestPlaybackBreak(days as dynamic)
     m.breakTask.path = "/api/roku/breaks"
     m.breakTask.method = "POST"
     m.breakTask.accessKey = m.top.accessKey
-    m.breakTask.requestBody = FormatJson({ trackId: m.pendingBreakTarget.id, scope: m.pendingBreakScope, days: days })
+    ' Case-sensitive so FormatJson keeps trackId rather than sending trackid.
+    body = {}
+    body.SetModeCaseSensitive()
+    body["trackId"] = m.pendingBreakTarget.id
+    body["scope"] = m.pendingBreakScope
+    body["days"] = days
+    m.breakTask.requestBody = FormatJson(body)
     m.breakTask.ObserveField("result", "playbackBreakSaved")
     m.breakTask.control = "run"
 end sub

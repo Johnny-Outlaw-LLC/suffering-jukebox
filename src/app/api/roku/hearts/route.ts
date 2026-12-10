@@ -7,6 +7,17 @@ export const dynamic = "force-dynamic";
 
 type ServiceClient = ReturnType<typeof createSjServiceClient>;
 
+// Roku's FormatJson can lowercase keys (trackId arrives as trackid), so read
+// body fields without caring about case. An exact match still wins.
+function field(body: unknown, name: string): unknown {
+  if (!body || typeof body !== "object") return undefined;
+  const record = body as Record<string, unknown>;
+  if (name in record) return record[name];
+  const lower = name.toLowerCase();
+  const key = Object.keys(record).find(k => k.toLowerCase() === lower);
+  return key === undefined ? undefined : record[key];
+}
+
 function reply(body: object, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
@@ -54,10 +65,11 @@ export async function POST(req: NextRequest) {
     const userId = await carKeyUser(sb, req);
     if (!userId) return reply({ ok: false, error: "Sign in to heart a song." }, 401);
     const body = await req.json().catch(() => null);
-    const trackId = typeof body?.trackId === "string" ? body.trackId : "";
+    const rawTrackId = field(body, "trackId");
+    const trackId = typeof rawTrackId === "string" ? rawTrackId : "";
     // A Roku that cannot report its id still gets its heart saved: the device
     // id is only a label, and some sideloaded channels report an empty one.
-    const device = deviceId(body?.deviceId) ?? "roku";
+    const device = deviceId(field(body, "deviceId")) ?? "roku";
     if (!isUuid(trackId)) return reply({ ok: false, error: "Invalid track." }, 400);
     // Only songs this account can actually play on the Roku, so a key cannot
     // be used to pile hearts onto arbitrary catalog tracks.
@@ -66,7 +78,7 @@ export async function POST(req: NextRequest) {
     }
     const { error } = await sb.schema(JUKEBOX_SCHEMA).from("track_reactions").insert({
       track_id: trackId, reaction: "heart", user_id: userId, device_id: device,
-      position_ms: positionMs(body?.positionMs),
+      position_ms: positionMs(field(body, "positionMs")),
     });
     if (error) throw error;
     return reply({ ok: true, ...await heartCounts(sb, trackId, userId) });

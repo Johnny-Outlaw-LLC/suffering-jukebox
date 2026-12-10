@@ -8,6 +8,17 @@ export const dynamic = "force-dynamic";
 
 const durations = new Set([7, 30, 90, 180]);
 
+// Roku's FormatJson can lowercase keys (trackId arrives as trackid), so read
+// body fields without caring about case. An exact match still wins.
+function field(body: unknown, name: string): unknown {
+  if (!body || typeof body !== "object") return undefined;
+  const record = body as Record<string, unknown>;
+  if (name in record) return record[name];
+  const lower = name.toLowerCase();
+  const key = Object.keys(record).find(k => k.toLowerCase() === lower);
+  return key === undefined ? undefined : record[key];
+}
+
 function reply(body: object, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 }
@@ -30,12 +41,13 @@ export async function POST(req: NextRequest) {
     const userId = await carKeyUser(sb, req);
     if (!userId) return reply({ ok: false, error: "Sign in to set a playback break." }, 401);
     const body = await req.json().catch(() => null);
-    const trackId = typeof body?.trackId === "string" ? body.trackId : "";
-    const scope = body?.scope;
-    const days = body?.days;
+    const rawTrackId = field(body, "trackId");
+    const trackId = typeof rawTrackId === "string" ? rawTrackId : "";
+    const scope = field(body, "scope");
+    const days = field(body, "days");
     // days "never" is Never play again: a block with no end date.
     const forever = days === "never";
-    if (!isUuid(trackId) || (scope !== "song" && scope !== "album" && scope !== "artist") || (!forever && !durations.has(days))) {
+    if (!isUuid(trackId) || (scope !== "song" && scope !== "album" && scope !== "artist") || (!forever && !(typeof days === "number" && durations.has(days)))) {
       return reply({ ok: false, error: "Choose a song, album, or artist and a break duration." }, 400);
     }
 
@@ -46,7 +58,7 @@ export async function POST(req: NextRequest) {
     if (!account.email) return reply({ ok: false, error: "Sign in to set a playback break." }, 401);
     if (!path) return reply({ ok: false, error: "This track is unavailable in your library." }, 404);
 
-    const until = forever ? null : new Date(Date.now() + days * 86_400_000);
+    const until = forever ? null : new Date(Date.now() + Number(days) * 86_400_000);
     const { data, error } = await sb.schema(JUKEBOX_SCHEMA).rpc("set_roku_playback_break", {
       p_user_id: userId, p_user_email: account.email, p_track_id: trackId,
       p_scope: scope, p_until: until ? until.toISOString() : null,
