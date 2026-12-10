@@ -100,7 +100,7 @@ sub clearCloudAccount()
     m.playbackBreaks = {}
     m.playlists = []
     m.browseTracks = []
-    m.searchQuery = ""
+    m.searchKeyboard.text = ""
     clearLyrics()
 end sub
 
@@ -132,7 +132,7 @@ sub showCloudLibrary(data as object)
             sortKey = sortKey + Chr(1) + disc + number + LCase(track.title)
             m.tracks.Push({ id: track.id, title: track.title, artist: track.artist, album: album, art: track["artworkUrl"],
                 sortKey: sortKey, favorite: track.favorite = true, addedAt: track.addedAt,
-                albumId: track.albumId, artistId: track.artistId })
+                albumId: track.albumId, artistId: track.artistId, releaseDate: track.releaseDate })
         end if
     end for
     m.tracks.SortBy("sortKey")

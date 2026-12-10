@@ -19,15 +19,21 @@ function albumIndex(tracks as object) as object
     byName.SetModeCaseSensitive()
     for each track in tracks
         key = track.artist + Chr(1) + track.album
+        if track.albumId <> invalid and track.albumId <> "" then key = track.albumId
         album = byName[key]
         if album = invalid
             title = track.album
             if title = "" then title = "Singles and other tracks"
-            album = { title: title, album: track.album, artist: track.artist, art: track.art, count: 0, favorites: 0, addedAt: "" }
+            album = { title: title, artist: track.artist, art: track.art, count: 0, favorites: 0, addedAt: "",
+                releaseDate: "", tracks: [], key: key }
             byName[key] = album
             albums.Push(album)
         end if
         album.count = album.count + 1
+        album.tracks.Push(track)
+        if track.releaseDate <> invalid and track.releaseDate <> ""
+            if album.releaseDate = "" or track.releaseDate < album.releaseDate then album.releaseDate = track.releaseDate
+        end if
         if track.favorite = true then album.favorites = album.favorites + 1
         if track.addedAt <> invalid and track.addedAt > album.addedAt then album.addedAt = track.addedAt
         if (album.art = invalid or album.art = "") and track.art <> invalid then album.art = track.art
@@ -35,10 +41,31 @@ function albumIndex(tracks as object) as object
     return albums
 end function
 
+function albumsByRelease(albums as object) as object
+    keys = []
+    byKey = {}
+    byKey.SetModeCaseSensitive()
+    separator = Chr(1)
+    for each album in albums
+        date = album.releaseDate
+        if date = "" then date = "9999-99-99"
+        key = date + separator + LCase(album.title) + separator + LCase(album.artist) + separator + album.key
+        keys.Push(key)
+        byKey[key] = album
+    end for
+    keys.Sort()
+    sorted = []
+    for each key in keys
+        sorted.Push(byKey[key])
+    end for
+    return sorted
+end function
+
 sub rebuildAlbumIndex()
-    m.albums = albumIndex(m.tracks)
-    m.artistSource = artistIndex(m.albums)
+    albums = albumIndex(m.tracks)
+    m.artistSource = artistIndex(albums)
     m.artists = sortBrowseItems(m.artistSource, m.artistSort)
+    m.albums = albumsByRelease(albums)
 end sub
 
 function artistIndex(albums as object) as object
@@ -66,16 +93,16 @@ sub showAlbums(focusIndex as integer)
     showAlbumCollection("Albums", m.albums, focusIndex)
 end sub
 
-function tracksForArtist(tracks as object, artist as string) as object
+function tracksForArtist(albums as object, artist as string) as object
     matches = []
-    for each track in tracks
-        if track.artist = artist then matches.Push(track)
+    for each album in albums
+        if album.artist = artist then matches.Append(album.tracks)
     end for
     return matches
 end function
 
 sub showArtistTracks(focusIndex as integer)
-    m.browseTracks = tracksForArtist(m.tracks, m.artist)
+    m.browseTracks = tracksForArtist(m.albums, m.artist)
     rows = []
     if m.browseTracks.Count() > 0 then rows.Append(queueStartRows())
     for index = 0 to m.browseTracks.Count() - 1
@@ -92,7 +119,7 @@ sub showAlbumCollection(title as string, albums as object, focusIndex as integer
     m.albumRows = albums
     mode = "Album Art"
     if m.albumMode = "details" then mode = "Details"
-    context = mode + "  ·  Use * to change view"
+    context = mode
     if m.page = "artist" then context = "Albums  ·  " + context
     if m.albumMode = "details"
         rows = []
@@ -146,6 +173,7 @@ sub showCoverGrid(cards as object, focusIndex as integer)
     m.coverGrid.visible = true
     m.coverGrid.SetFocus(true)
     updateDock()
+    updateHelp()
 end sub
 
 sub selectCover()
@@ -165,14 +193,12 @@ sub chooseAlbum(index as integer)
     if index < 0 or index >= m.albumRows.Count() then return
     selected = m.albumRows[index]
     if selected.action = "playArtist" or selected.action = "shuffleArtist"
-        startQueue(tracksForArtist(m.tracks, m.artist), 0, selected.action = "shuffleArtist", false)
+        startQueue(tracksForArtist(m.albums, m.artist), 0, selected.action = "shuffleArtist", false)
     else
         m.albumReturn = m.page
         m.albumIndex = index
         m.artist = selected.artist
-        m.album = selected.album
-        m.albumTitle = selected.title
-        showAlbum()
+        showAlbum(selected)
     end if
 end sub
 

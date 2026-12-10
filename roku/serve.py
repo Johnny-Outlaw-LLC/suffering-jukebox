@@ -71,12 +71,16 @@ def scan(root, artist_names):
             title = tags.get("title", "")
             cover = next((path.parent / filename for filename in COVERS
                           if inside(path.parent / filename, resolved_folder)), None)
+            release_date = tags.get("date", tags.get("year", ""))
+            if not re.fullmatch(r"[0-9]{4}(?:-[0-9]{2}(?:-[0-9]{2})?)?", release_date):
+                release_date = ""
             tracks.append({
                 "title": title if title and "\ufffd" not in title else fallback_title,
                 "artist": name,
                 "album": tags.get("album") or fallback_album,
                 "disc": number(tags.get("discnumber", "")),
                 "track": number(tags.get("tracknumber", "")),
+                "releaseDate": release_date,
                 "addedAt": added_at,
                 "format": stream_format,
                 "path": register(path, content_type),

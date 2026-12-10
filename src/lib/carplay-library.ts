@@ -26,6 +26,7 @@ export type CarplayTrack = {
   source: CarplaySource;
   shared: boolean;
   addedAt?: string | null;
+  releaseDate?: string | null;
   albumId?: string | null;
   artistId?: string | null;
   disc: number | null;
@@ -109,7 +110,7 @@ async function describe(sb: SupabaseClient, sourceById: Map<string, CarplaySourc
   const albumIds = [...new Set(tracks.map((t) => t.album_id).filter(Boolean))];
   const albums = await inChunks(albumIds, async (part) => {
     const { data, error } = await sb.schema(JUKEBOX_SCHEMA).from("albums")
-      .select("id,name,art_url,artist_id").in("id", part);
+      .select("id,name,art_url,artist_id,release_date").in("id", part);
     if (error) throw error;
     return data ?? [];
   });
@@ -138,7 +139,7 @@ async function describe(sb: SupabaseClient, sourceById: Map<string, CarplaySourc
       durationSeconds: fileSeconds || (t.duration_ms ? Math.round(t.duration_ms / 1000) : null),
       source: sourceById.get(t.id)!,
       shared: sharedIds.has(t.id),
-      ...(forRoku ? { albumId: album?.id ?? null, artistId: album?.artist_id ?? null } : {}),
+      ...(forRoku ? { albumId: album?.id ?? null, artistId: album?.artist_id ?? null, releaseDate: album?.release_date ?? null } : {}),
       disc: t.disc_number ?? null,
       track: t.track_number ?? null,
     };

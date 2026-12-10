@@ -104,6 +104,7 @@ sub showMosaicGrid(cards as object, focusIndex as integer)
     m.mosaicGrid.visible = true
     m.mosaicGrid.SetFocus(true)
     updateDock()
+    updateHelp()
 end sub
 
 sub selectMosaicCover()
@@ -174,7 +175,7 @@ function sortBrowseItems(items as object, mode as string) as object
 end function
 
 sub showArtistSortOptions()
-    if m.coverGrid.HasFocus() and m.coverGrid.itemFocused >= 0 then m.homeArtistIndex = m.coverGrid.itemFocused
+    if m.coverGrid.itemFocused >= 0 then m.homeArtistIndex = m.coverGrid.itemFocused
     m.page = "artistSort"
     choices = browseSortChoices()
     selected = 0
@@ -182,6 +183,32 @@ sub showArtistSortOptions()
         if choices[index].action = "sort:" + m.artistSort then selected = index
     end for
     showMenu("Sort Artists", browseSortTitle(m.artistSort), choices, selected)
+end sub
+
+sub updateBrowseOptions()
+    title = ""
+    if m.libraryReady
+        if m.page = "playlists" and m.playlists.Count() > 0
+            title = "Sort & View"
+        else if m.page = "home" and m.artists.Count() > 0
+            title = "Sort Artists"
+        else if m.page = "artist" or m.page = "albums"
+            title = "View Options"
+        end if
+    end if
+    m.browseOptions.text = title
+    m.browseOptions.visible = title <> ""
+end sub
+
+sub selectBrowseOptions()
+    if m.nowPlaying or not m.browseOptions.visible or not m.browseOptions.HasFocus() then return
+    if m.page = "playlists"
+        showPlaylistViewOptions()
+    else if m.page = "home"
+        showArtistSortOptions()
+    else
+        showAlbumViewOptions()
+    end if
 end sub
 
 sub selectBrowseSort(kind as string, action as string)
@@ -228,49 +255,42 @@ sub showPlaylist(playlist as object)
     showMenu(playlist.title, context, rows, 0)
 end sub
 
-sub askSearch()
-    m.searchFromNav = m.libraryNav.IsInFocusChain()
-    query = ""
-    if m.searchQuery <> invalid then query = m.searchQuery
-    m.searchDialog = keyboardDialog("Search music", "generic", query, ["Search by song, artist, or album."], ["Search", "Cancel"])
-    m.searchDialog.textEditBox.maxTextLength = 100
-    m.searchDialog.ObserveField("buttonSelected", "searchButtonSelected")
-    m.searchDialog.ObserveField("wasClosed", "searchDialogClosed")
-    m.top.dialog = m.searchDialog
+sub initSearch()
+    m.searchPanel = m.top.FindNode("searchPanel")
+    m.searchKeyboard = m.top.FindNode("searchKeyboard")
+    m.searchTimer = m.top.FindNode("searchTimer")
+    m.searchStatus = m.top.FindNode("searchStatus")
+    m.searchKeyboard.textEditBox.maxTextLength = 100
+    m.searchKeyboard.keyGrid.horizWrap = false
+    m.searchKeyboard.keyGrid.vertWrap = false
+    m.searchKeyboard.ObserveField("text", "searchTextChanged")
+    m.searchTimer.ObserveField("fire", "updateSearchResults")
 end sub
 
-sub searchDialogClosed(event as object)
-    if m.searchDialog = invalid or not event.GetRoSGNode().IsSameNode(m.searchDialog) then return
-    m.searchDialog = invalid
-    restoreSearchFocus()
+sub showSearch()
+    m.page = "search"
+    m.navSection = "search"
+    showMenu("Search", "Search by song, artist, or album", [], 0)
+    updateSearchResults()
+    focusSearchKeyboard()
 end sub
 
-sub searchButtonSelected(event as object)
-    dialog = event.GetRoSGNode()
-    if m.searchDialog = invalid or not dialog.IsSameNode(m.searchDialog) then return
-    query = dialog.text.Trim()
-    runSearch = dialog.buttonSelected = 0 and query <> ""
-    m.searchDialog = invalid
-    dialog.close = true
-    if runSearch
-        m.searchQuery = query
-        showSearchResults()
-    else
-        restoreSearchFocus()
-    end if
+sub focusSearchKeyboard()
+    m.searchKeyboard.keyGrid.SetFocus(true)
+    updateHelp()
 end sub
 
-sub restoreSearchFocus()
-    if m.searchFromNav
-        m.navButtons[m.navIndex].SetFocus(true)
-    else
-        m.menu.SetFocus(true)
-    end if
+sub searchTextChanged()
+    if m.page <> "search" then return
+    m.searchTimer.control = "stop"
+    m.searchTimer.control = "start"
 end sub
 
 function musicSearch(tracks as object, query as string) as object
-    terms = LCase(rokuDisplayText(query)).Trim().Split(" ")
     matches = []
+    query = LCase(rokuDisplayText(query)).Trim()
+    if query = "" then return matches
+    terms = query.Split(" ")
     for each track in tracks
         haystack = LCase(rokuDisplayText(track.title + " " + track.artist + " " + track.album))
         matched = true
@@ -285,19 +305,22 @@ function musicSearch(tracks as object, query as string) as object
     return matches
 end function
 
-sub showSearchResults()
-    m.page = "search"
-    m.navSection = "search"
-    m.browseTracks = musicSearch(m.tracks, m.searchQuery)
-    rows = [{ title: "Search again", action: "search" }]
+sub updateSearchResults()
+    if m.page <> "search" then return
+    query = m.searchKeyboard.text.Trim()
+    m.browseTracks = musicSearch(m.tracks, query)
+    rows = []
     for index = 0 to m.browseTracks.Count() - 1
         track = m.browseTracks[index]
         rows.Push({ title: track.title + "  ·  " + track.artist, trackIndex: index })
     end for
     count = m.browseTracks.Count()
-    context = count.ToStr() + " results for “" + m.searchQuery + "”"
-    if count = 1 then context = "1 result for “" + m.searchQuery + "”"
-    showMenu("Search results", context, rows, 0)
+    m.searchStatus.text = count.ToStr() + " results"
+    if count = 1 then m.searchStatus.text = "1 result"
+    if query = "" then m.searchStatus.text = ""
+    if query <> "" and count = 0 then m.searchStatus.text = "No songs found"
+    setMenuRows(rows, 0)
+    if count = 0 and m.menu.HasFocus() then focusSearchKeyboard()
 end sub
 sub showHome(focusIndex as integer)
     m.page = "home"
@@ -384,6 +407,26 @@ end sub
 
 function handleLibraryNavigation(key as string) as boolean
     control = activeBrowseControl()
+    if m.page = "search"
+        if key = "down" and m.libraryNav.IsInFocusChain()
+            focusSearchKeyboard()
+            return true
+        else if m.searchKeyboard.IsInFocusChain()
+            if key = "right" and control <> invalid
+                control.SetFocus(true)
+                updateHelp()
+            else if key = "up"
+                focusLibraryNavigation()
+                updateHelp()
+            else if key <> "right"
+                return false
+            end if
+            return true
+        else if key = "left" and m.menu.HasFocus()
+            focusSearchKeyboard()
+            return true
+        end if
+    end if
     if m.libraryNav.IsInFocusChain()
         if key = "left" or key = "right"
             if key = "left" and m.navIndex > 0 then m.navIndex = m.navIndex - 1
@@ -392,7 +435,22 @@ function handleLibraryNavigation(key as string) as boolean
             return true
         end if
         if key = "down" and control <> invalid
+            if m.browseOptions.visible
+                m.browseOptions.SetFocus(true)
+            else
+                control.SetFocus(true)
+            end if
+            updateHelp()
+            return true
+        end if
+    else if m.browseOptions.HasFocus()
+        if key = "up"
+            focusLibraryNavigation()
+            updateHelp()
+            return true
+        else if key = "down" and control <> invalid
             control.SetFocus(true)
+            updateHelp()
             return true
         end if
     else if key = "up"
@@ -401,7 +459,12 @@ function handleLibraryNavigation(key as string) as boolean
         if m.coverGrid.visible then columns = m.coverGrid.numColumns
         if m.mosaicGrid.visible then columns = m.mosaicGrid.numColumns
         if control = invalid or control.itemFocused < columns
-            focusLibraryNavigation()
+            if m.browseOptions.visible
+                m.browseOptions.SetFocus(true)
+            else
+                focusLibraryNavigation()
+            end if
+            updateHelp()
             return true
         end if
     end if
@@ -419,7 +482,7 @@ sub selectNavigationTab(event as object)
     else if action = "playlists"
         loadPlaylists()
     else if action = "search"
-        askSearch()
+        showSearch()
     else if action = "shuffle"
         startQueue(m.tracks, 0, true, false)
     else if action = "account"

@@ -45,6 +45,8 @@ sub focusBrowser()
     control = activeBrowseControl()
     if control <> invalid
         control.SetFocus(true)
+    else if m.page = "search"
+        focusSearchKeyboard()
     else if m.libraryNav.visible
         focusLibraryNavigation()
     else

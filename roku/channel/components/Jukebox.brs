@@ -1,6 +1,8 @@
 sub init()
     m.menu = m.top.FindNode("menu")
     m.libraryNav = m.top.FindNode("libraryNav")
+    m.browseOptions = m.top.FindNode("browseOptions")
+    m.browseOptions.ObserveField("buttonSelected", "selectBrowseOptions")
     m.heading = m.top.FindNode("heading")
     m.context = m.top.FindNode("context")
     m.help = m.top.FindNode("help")
@@ -27,6 +29,7 @@ sub init()
     m.sessionRegistry = CreateObject("roRegistrySection", "SufferingJukebox")
     initAlbums()
     initMosaicGrid()
+    initSearch()
     initPlayer()
     initLyrics()
     m.menu.ObserveField("itemSelected", "selectRow")
@@ -49,6 +52,8 @@ sub loadLibrary()
     m.help.text = ""
     m.menu.visible = false
     m.libraryNav.visible = false
+    m.browseOptions.visible = false
+    m.searchPanel.visible = false
     if m.top.cloud
         cloudRequest("catalog", "/api/sj-carplay-library?device=roku", "GET", invalid)
         return
@@ -117,17 +122,14 @@ sub showArtist(focusIndex as integer)
     showAlbumCollection(m.artist, albums, focusIndex)
 end sub
 
-sub showAlbum()
+sub showAlbum(album as object)
     m.page = "album"
     rows = []
-    m.albumTracks = []
-    for each track in m.tracks
-        if track.artist = m.artist and track.album = m.album
-            m.albumTracks.Push(track)
-            rows.Push({ title: track.title })
-        end if
+    m.albumTracks = album.tracks
+    for each track in m.albumTracks
+        rows.Push({ title: track.title })
     end for
-    showMenu(m.albumTitle, m.artist, rows, 0)
+    showMenu(album.title, album.artist, rows, 0)
 end sub
 
 function rokuDisplayText(value as string) as string
@@ -138,6 +140,7 @@ sub showMenu(title as string, context as string, rows as object, focusIndex as i
     m.loadingScreen.visible = false
     m.coverGrid.visible = false
     m.mosaicGrid.visible = false
+    m.searchPanel.visible = m.page = "search"
     m.libraryNav.visible = m.libraryReady
     m.heading.translation = [88, 170]
     m.context.translation = [88, 240]
@@ -150,15 +153,14 @@ sub showMenu(title as string, context as string, rows as object, focusIndex as i
     end if
     m.menu.itemSize = [1096, 66]
     if m.page = "albums" or m.page = "artist" or m.page = "playlists" then m.menu.itemSize = [1700, 66]
+    if m.page = "search"
+        m.menu.translation = [830, 320]
+        m.menu.itemSize = [990, 66]
+    end if
     m.heading.text = rokuDisplayText(title)
     m.context.text = rokuDisplayText(context)
-    m.rows = rows
-    content = CreateObject("roSGNode", "ContentNode")
-    for each row in rows
-        content.CreateChild("ContentNode").title = rokuDisplayText(row.title)
-    end for
-    m.menu.content = content
-    m.menu.jumpToItem = focusIndex
+    updateBrowseOptions()
+    setMenuRows(rows, focusIndex)
     m.menu.visible = true
     if rows.Count() > 0
         m.menu.SetFocus(true)
@@ -170,6 +172,16 @@ sub showMenu(title as string, context as string, rows as object, focusIndex as i
     m.lyricsFocused = false
     updateDock()
     updateHelp()
+end sub
+
+sub setMenuRows(rows as object, focusIndex as integer)
+    m.rows = rows
+    content = CreateObject("roSGNode", "ContentNode")
+    for each row in rows
+        content.CreateChild("ContentNode").title = rokuDisplayText(row.title)
+    end for
+    m.menu.content = content
+    m.menu.jumpToItem = focusIndex
 end sub
 
 sub selectRow()
@@ -214,11 +226,7 @@ sub selectRow()
             showPlaylists(m.playlistIndex)
         end if
     else if m.page = "playlist" or m.page = "search"
-        if row.action = "search"
-            askSearch()
-        else
-            startQueue(m.browseTracks, row.trackIndex, row.action = "shuffle", row.action = invalid)
-        end if
+        startQueue(m.browseTracks, row.trackIndex, row.action = "shuffle", row.action = invalid)
     else if m.page = "playlistsRetry"
         loadPlaylists()
     end if
@@ -365,10 +373,19 @@ end sub
 
 sub updateHelp()
     m.help.text = "OK  Select"
-    if m.libraryNav.visible then m.help.text = m.help.text + "     ·     Up  Navigation"
-    if m.page = "albums" or m.page = "artist" then m.help.text = m.help.text + "     ·     *  View options"
-    if m.page = "home" and m.artists.Count() > 0 then m.help.text = m.help.text + "     ·     *  Sort"
-    if m.page = "playlists" and m.playlists.Count() > 0 then m.help.text = m.help.text + "     ·     *  View and sort"
+    if m.browseOptions.visible and not m.browseOptions.HasFocus() and not m.libraryNav.IsInFocusChain()
+        m.help.text = m.help.text + "     ·     Up  " + m.browseOptions.text
+    else if m.libraryNav.visible
+        m.help.text = m.help.text + "     ·     Up  Navigation"
+    end if
+    if m.browseOptions.visible and m.browseOptions.HasFocus() then m.help.text = m.help.text + "     ·     Down  Browse"
+    if m.page = "search"
+        if m.searchKeyboard.IsInFocusChain()
+            m.help.text = "OK  Type    ·    Right edge  Results    ·    Back  Library"
+        else if m.menu.HasFocus()
+            m.help.text = "OK  Play    ·    Left  Keyboard    ·    Back  Library"
+        end if
+    end if
     if m.current >= 0 then m.help.text = m.help.text + "     ·     Play/Pause"
     m.playerHelp.text = "Back  Library    ·    OK / Play  Pause    ·    Rewind / Fast Forward  Previous / Next"
     if m.lyricsPanel.visible and not m.lyricsTimed and m.nowPlaying
@@ -420,20 +437,6 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
         return true
     end if
 
-    if key = "options" and m.page = "home" and not m.nowPlaying
-        if m.artists.Count() > 0 then showArtistSortOptions()
-        return true
-    end if
-    if key = "options" and not m.nowPlaying and (m.page = "artist" or m.page = "albums")
-        showAlbumViewOptions()
-        return true
-    end if
-    if key = "options" and not m.nowPlaying and m.page = "playlists"
-        if m.playlists.Count() > 0
-            showPlaylistViewOptions()
-            return true
-        end if
-    end if
     if m.current < 0 or m.videoActive then return false
     if key = "right" and not m.nowPlaying and not m.coverGrid.visible and not m.mosaicGrid.visible
         showNowPlaying()
