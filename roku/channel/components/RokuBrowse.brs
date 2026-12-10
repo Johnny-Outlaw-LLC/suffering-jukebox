@@ -1,5 +1,6 @@
 sub loadPlaylists()
     m.page = "playlistsLoading"
+    m.navSection = "playlists"
     showMenu("Playlists", "Loading…", [], 0)
     cloudRequest("playlists", "/api/roku/playlists", "GET", invalid)
 end sub
@@ -12,6 +13,8 @@ sub initPlaylistViews()
 end sub
 
 sub receivePlaylists(playlists as object)
+    browsingHeader = m.libraryNav.IsInFocusChain() and m.navActions[m.navIndex].action <> "playlists"
+    focusedTab = m.navIndex
     m.playlists = []
     for each playlist in playlists
         tracks = []
@@ -22,6 +25,10 @@ sub receivePlaylists(playlists as object)
         if tracks.Count() > 0 then m.playlists.Push({ title: playlist.name, owner: playlist.owner, tracks: tracks })
     end for
     showPlaylists(0)
+    if browsingHeader
+        m.navIndex = focusedTab
+        m.navButtons[m.navIndex].SetFocus(true)
+    end if
 end sub
 
 sub showPlaylists(focusIndex as integer)
@@ -124,6 +131,7 @@ sub showPlaylist(playlist as object)
 end sub
 
 sub askSearch()
+    m.searchFromNav = m.libraryNav.IsInFocusChain()
     query = ""
     if m.searchQuery <> invalid then query = m.searchQuery
     m.searchDialog = keyboardDialog("Search music", "generic", query, ["Search by song, artist, or album."], ["Search", "Cancel"])
@@ -155,8 +163,8 @@ sub searchButtonSelected(event as object)
 end sub
 
 sub restoreSearchFocus()
-    if m.homeNav.visible
-        focusHomeShortcuts()
+    if m.searchFromNav
+        m.navButtons[m.navIndex].SetFocus(true)
     else
         m.menu.SetFocus(true)
     end if
@@ -181,6 +189,7 @@ end function
 
 sub showSearchResults()
     m.page = "search"
+    m.navSection = "search"
     m.browseTracks = musicSearch(m.tracks, m.searchQuery)
     rows = [{ title: "Search again", action: "search" }]
     for index = 0 to m.browseTracks.Count() - 1
@@ -192,26 +201,15 @@ sub showSearchResults()
     if count = 1 then context = "1 result for “" + m.searchQuery + "”"
     showMenu("Search results", context, rows, 0)
 end sub
-sub buildHomeShortcuts()
-    m.homeActions = []
-    if m.tracks.Count() > 0 then m.homeActions.Push({ title: "Shuffle all", action: "shuffle" })
-    if m.top.cloud then m.homeActions.Push({ title: "Playlists", action: "playlists" })
-    m.homeActions.Push({ title: "Search", action: "search" })
-    if m.albums.Count() > 0 then m.homeActions.Push({ title: "Albums", action: "albums" })
-    if m.top.cloud then m.homeActions.Push({ title: "Account", action: "account" })
-    if m.current >= 0 then m.homeActions.Push({ title: "Now Playing", action: "nowPlaying" })
-    labels = []
-    for each action in m.homeActions
-        labels.Push(action.title)
-    end for
-    m.homeNav.buttons = labels
-end sub
-
-sub showHome(focusIndex as integer, focusActions = false as boolean)
+sub showHome(focusIndex as integer)
     m.page = "home"
-    buildHomeShortcuts()
+    m.navSection = "artists"
+    if not m.libraryReady
+        m.libraryReady = true
+        buildLibraryNavigation()
+    end if
     if m.artists.Count() = 0
-        showMenu("Music library", m.libraryName, m.homeActions, m.homeActionIndex)
+        showMenu("Artists", m.libraryName, [], 0)
         return
     end if
     m.homeArtistIndex = 0
@@ -221,55 +219,101 @@ sub showHome(focusIndex as integer, focusActions = false as boolean)
     for each artist in m.artists
         cards.Push({ title: artist.title, art: artist.art, subtitle: songCount(artist.count) })
     end for
-    showCoverGrid(cards, m.homeArtistIndex, 303)
-    m.homeNav.visible = true
-    if focusActions then focusHomeShortcuts()
-    updateDock()
-    updateHelp()
+    showCoverGrid(cards, m.homeArtistIndex)
 end sub
 
-sub focusHomeShortcuts()
-    m.homeNav.SetFocus(true)
-    m.homeNav.focusButton = m.homeActionIndex
+sub buildLibraryNavigation()
+    m.navActions = [{ title: "Artists", action: "artists" }]
+    if m.albums.Count() > 0 then m.navActions.Push({ title: "Albums", action: "albums" })
+    if m.top.cloud then m.navActions.Push({ title: "Playlists", action: "playlists" })
+    m.navActions.Push({ title: "Search", action: "search" })
+    if m.tracks.Count() > 0 then m.navActions.Push({ title: "Shuffle all", action: "shuffle" })
+    if m.top.cloud then m.navActions.Push({ title: "Account", action: "account" })
+    if m.current >= 0 then m.navActions.Push({ title: "Now Playing", action: "nowPlaying" })
+    childCount = m.libraryNav.GetChildCount()
+    if childCount > 0 then m.libraryNav.RemoveChildrenIndex(childCount, 0)
+    m.navButtons = []
+    for index = 0 to m.navActions.Count() - 1
+        button = m.libraryNav.CreateChild("Button")
+        button.text = m.navActions[index].title
+        button.translation = [index * 248, 0]
+        button.minWidth = 236
+        button.maxWidth = 236
+        button.height = 48
+        button.iconUri = ""
+        button.focusedIconUri = ""
+        button.textFont = m.skipNext.textFont
+        button.focusedTextFont = m.skipNext.focusedTextFont
+        button.ObserveField("buttonSelected", "selectNavigationTab")
+        m.navButtons.Push(button)
+    end for
+    updateNavigationTab()
 end sub
 
-function handleHomeNavigation(key as string) as boolean
-    if m.homeNav.IsInFocusChain()
-        if key = "down" or key = "back" or key = "options"
-            m.coverGrid.SetFocus(true)
-            return true
+sub updateNavigationTab()
+    for index = 0 to m.navActions.Count() - 1
+        active = m.navActions[index].action = m.navSection
+        button = m.navButtons[index]
+        button.showFocusFootprint = active
+        button.textColor = "0xF7DCEBFF"
+        if active then button.textColor = "0xF0AFCDFF"
+    end for
+end sub
+
+sub focusLibraryNavigation()
+    if m.page = "home" and m.coverGrid.HasFocus() then m.homeArtistIndex = m.coverGrid.itemFocused
+    for index = 0 to m.navActions.Count() - 1
+        if m.navActions[index].action = m.navSection
+            m.navIndex = index
+            exit for
         end if
+    end for
+    m.navButtons[m.navIndex].SetFocus(true)
+end sub
+
+function handleLibraryNavigation(key as string) as boolean
+    control = activeBrowseControl()
+    if m.libraryNav.IsInFocusChain()
         if key = "left" or key = "right"
-            index = m.homeNav.buttonFocused
-            if key = "left" and index > 0 then m.homeNav.focusButton = index - 1
-            if key = "right" and index + 1 < m.homeActions.Count() then m.homeNav.focusButton = index + 1
+            if key = "left" and m.navIndex > 0 then m.navIndex = m.navIndex - 1
+            if key = "right" and m.navIndex + 1 < m.navActions.Count() then m.navIndex = m.navIndex + 1
+            m.navButtons[m.navIndex].SetFocus(true)
             return true
         end if
-    else if key = "options" or (key = "up" and m.coverGrid.itemFocused < m.coverGrid.numColumns)
-        focusHomeShortcuts()
+        if key = "down" and control <> invalid
+            control.SetFocus(true)
+            return true
+        end if
+    else if key = "up"
+        ' Non-wrapping native lists and grids pass Up through at their first row.
+        columns = 1
+        if m.coverGrid.visible then columns = m.coverGrid.numColumns
+        if m.playlistGrid.visible then columns = m.playlistGrid.numColumns
+        if control = invalid or control.itemFocused < columns
+            focusLibraryNavigation()
+            return true
+        end if
+    else if key = "options" and m.page = "home"
+        focusLibraryNavigation()
         return true
     end if
     return false
 end function
 
-sub selectHomeShortcut()
-    if m.page <> "home" or not m.homeNav.visible then return
-    m.homeArtistIndex = m.coverGrid.itemFocused
-    runHomeShortcut(m.homeNav.buttonSelected)
-end sub
-
-sub runHomeShortcut(index as integer)
-    if index < 0 or index >= m.homeActions.Count() then return
-    m.homeActionIndex = index
-    action = m.homeActions[index].action
-    if action = "shuffle"
-        startQueue(shuffledTracks(), 0)
+sub selectNavigationTab(event as object)
+    if m.nowPlaying or not m.libraryNav.visible or not m.libraryNav.IsInFocusChain() then return
+    if not event.GetRoSGNode().IsSameNode(m.navButtons[m.navIndex]) then return
+    action = m.navActions[m.navIndex].action
+    if action = "artists"
+        showHome(m.homeArtistIndex)
+    else if action = "albums"
+        showAlbums(0)
     else if action = "playlists"
         loadPlaylists()
     else if action = "search"
         askSearch()
-    else if action = "albums"
-        showAlbums(0)
+    else if action = "shuffle"
+        startQueue(shuffledTracks(), 0)
     else if action = "account"
         showCloudAccount(m.libraryName)
     else if action = "nowPlaying"

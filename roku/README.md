@@ -2,7 +2,7 @@
 
 This local Roku channel browses music by artist and album. Pick a song to play the rest of the album in order, choose **Play all** in an artist’s library, or choose **Shuffle all** from the home screen. Use the Roku remote’s Play/Pause, Rewind, and Fast Forward buttons for audio playback, previous track, and next track. Videos use Roku’s full-screen player.
 
-The library opens on the **Artists** cover grid. Press **Options** (the star button) to reach the library shortcuts, including **Albums**, or choose an artist to see their albums. In either album browser, press **Options** to switch between **Album Art** and **Details**. Roku remembers your choice.
+The library opens on the **Artists** cover grid. Press **Up** from the first row of a grid or list to reach the shared navigation bar. Use **Left** and **Right** to choose a section, **OK** to open it, and **Down** to return to browsing. Choose **Artists** in the bar to return from Playlists or Albums. In either album browser, press **Options** (the star button) to switch between **Album Art** and **Details**. Roku remembers your choice.
 
 Use **Search** to find a song, artist, or album. **Playlists** shows playable songs in their original order and hides lists with no playable songs. Press **Options** in Playlists to switch between **Covers**, which combines album art from the playable tracks, and **Details**.
 

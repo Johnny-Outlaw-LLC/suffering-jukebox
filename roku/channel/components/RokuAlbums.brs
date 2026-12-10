@@ -55,6 +55,7 @@ end function
 
 sub showAlbums(focusIndex as integer)
     m.page = "albums"
+    m.navSection = "albums"
     showAlbumCollection("Albums", m.albums, focusIndex)
 end sub
 
@@ -79,11 +80,11 @@ sub showAlbumCollection(title as string, albums as object, focusIndex as integer
             if album.action <> "playArtist" and m.page = "artist" then subtitle = songCount(album.count)
             cards.Push({ title: album.title, art: album.art, subtitle: subtitle })
         end for
-        showCoverGrid(cards, focusIndex, 294)
+        showCoverGrid(cards, focusIndex)
     end if
 end sub
 
-sub showCoverGrid(cards as object, focusIndex as integer, y as integer)
+sub showCoverGrid(cards as object, focusIndex as integer)
     content = CreateObject("roSGNode", "ContentNode")
     for each card in cards
         item = content.CreateChild("ContentNode")
@@ -92,7 +93,6 @@ sub showCoverGrid(cards as object, focusIndex as integer, y as integer)
         item.ShortDescriptionLine1 = card.title
         item.ShortDescriptionLine2 = card.subtitle
     end for
-    m.coverGrid.translation = [88, y]
     m.coverGrid.content = content
     m.coverGrid.jumpToItem = focusIndex
     m.coverGrid.visible = true

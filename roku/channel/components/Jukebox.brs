@@ -1,6 +1,6 @@
 sub init()
     m.menu = m.top.FindNode("menu")
-    m.homeNav = m.top.FindNode("homeNav")
+    m.libraryNav = m.top.FindNode("libraryNav")
     m.heading = m.top.FindNode("heading")
     m.context = m.top.FindNode("context")
     m.help = m.top.FindNode("help")
@@ -18,7 +18,9 @@ sub init()
     m.rows = []
     m.page = "loading"
     m.homeArtistIndex = 0
-    m.homeActionIndex = 0
+    m.libraryReady = false
+    m.navIndex = 0
+    m.navActions = []
     m.videoActive = false
     m.signInEmail = ""
     m.signInDigits = 4
@@ -28,7 +30,6 @@ sub init()
     initPlayer()
     initLyrics()
     m.menu.ObserveField("itemSelected", "selectRow")
-    m.homeNav.ObserveField("buttonSelected", "selectHomeShortcut")
     m.audio.ObserveField("state", "audioStateChanged")
     m.video.ObserveField("state", "videoStateChanged")
     m.top.SetFocus(true)
@@ -36,6 +37,7 @@ end sub
 
 sub loadLibrary()
     if m.top.serverUrl = "" then return
+    m.libraryReady = false
     if m.top.cloud and m.top.accessKey = ""
         showSignIn("Sign in with your email to stream your uploaded music.")
         return
@@ -46,7 +48,7 @@ sub loadLibrary()
     m.context.text = "Connecting…"
     m.help.text = ""
     m.menu.visible = false
-    m.homeNav.visible = false
+    m.libraryNav.visible = false
     if m.top.cloud
         cloudRequest("catalog", "/api/sj-carplay-library?device=roku", "GET", invalid)
         return
@@ -125,7 +127,16 @@ sub showMenu(title as string, context as string, rows as object, focusIndex as i
     m.loadingScreen.visible = false
     m.coverGrid.visible = false
     m.playlistGrid.visible = false
-    m.homeNav.visible = false
+    m.libraryNav.visible = m.libraryReady
+    m.heading.translation = [88, 170]
+    m.context.translation = [88, 240]
+    m.menu.translation = [88, 306]
+    if m.libraryReady
+        m.heading.translation = [88, 207]
+        m.context.translation = [88, 268]
+        m.menu.translation = [88, 320]
+        updateNavigationTab()
+    end if
     m.menu.itemSize = [1096, 66]
     if m.page = "albums" or m.page = "artist" or m.page = "playlists" then m.menu.itemSize = [1700, 66]
     m.heading.text = title
@@ -140,6 +151,8 @@ sub showMenu(title as string, context as string, rows as object, focusIndex as i
     m.menu.visible = true
     if rows.Count() > 0
         m.menu.SetFocus(true)
+    else if m.libraryReady
+        focusLibraryNavigation()
     else
         m.top.SetFocus(true)
     end if
@@ -167,8 +180,6 @@ sub selectRow()
         else
             cloudRequest("signout", "/api/sj-carplay-key", "DELETE", invalid)
         end if
-    else if m.page = "home"
-        runHomeShortcut(index)
     else if m.page = "artist" or m.page = "albums"
         chooseAlbum(index)
     else if m.page = "albumView"
@@ -223,7 +234,9 @@ end sub
 sub playTrack(index as integer)
     if index < 0 or index >= m.queue.Count() then return
     stopMedia()
+    firstPlayback = m.current < 0
     m.current = index
+    if firstPlayback and m.libraryReady then buildLibraryNavigation()
     track = m.queue[index]
     clearLyrics()
     m.song.text = track.title
@@ -321,14 +334,11 @@ sub videoStateChanged()
 end sub
 
 sub updateHelp()
-    if m.current >= 0
-        m.help.text = "OK  Select     ·     Play/Pause     ·     Rewind / Fast Forward  Previous / Next"
-    else
-        m.help.text = "OK  Select"
-    end if
-    if m.page = "home" and m.homeNav.visible then m.help.text = m.help.text + "     ·     *  Library shortcuts"
+    m.help.text = "OK  Select"
+    if m.libraryNav.visible then m.help.text = m.help.text + "     ·     Up  Navigation"
     if m.page = "albums" or m.page = "artist" then m.help.text = m.help.text + "     ·     *  Album view"
     if m.page = "playlists" and m.playlists.Count() > 0 then m.help.text = m.help.text + "     ·     *  Playlist view"
+    if m.current >= 0 then m.help.text = m.help.text + "     ·     Play/Pause"
     m.playerHelp.text = "Back  Library    ·    OK / Play  Pause    ·    Rewind / Fast Forward  Previous / Next"
     if m.lyricsPanel.visible and not m.lyricsTimed and m.nowPlaying
         if m.lyricsFocused
@@ -352,7 +362,7 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
             return true
         end if
     end if
-    if not m.nowPlaying and m.homeNav.visible and handleHomeNavigation(key) then return true
+    if not m.nowPlaying and m.libraryNav.visible and handleLibraryNavigation(key) then return true
     if key = "back"
         if m.videoActive
             stopMedia()
@@ -364,17 +374,17 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
         else if m.page = "artist"
             showHome(m.homeArtistIndex)
         else if m.page = "albums"
-            showHome(m.homeArtistIndex, true)
+            showHome(m.homeArtistIndex)
         else if m.page = "albumView"
             returnToAlbums()
         else if m.page = "account"
-            showHome(m.homeArtistIndex, true)
+            showHome(m.homeArtistIndex)
         else if m.page = "playlist"
             showPlaylists(m.playlistIndex)
         else if m.page = "playlistView"
             showPlaylists(m.playlistIndex)
         else if m.page = "playlists" or m.page = "playlistsLoading" or m.page = "playlistsRetry" or m.page = "search"
-            showHome(m.homeArtistIndex, true)
+            showHome(m.homeArtistIndex)
         else
             return false
         end if

@@ -23,13 +23,19 @@ function libraryArt(art as dynamic) as string
     return "pkg:/images/library.jpg"
 end function
 
+function activeBrowseControl() as object
+    if m.coverGrid.visible then return m.coverGrid
+    if m.playlistGrid.visible then return m.playlistGrid
+    if m.menu.visible and m.rows.Count() > 0 then return m.menu
+    return invalid
+end function
+
 sub focusBrowser()
-    if m.coverGrid.visible
-        m.coverGrid.SetFocus(true)
-    else if m.playlistGrid.visible
-        m.playlistGrid.SetFocus(true)
-    else if m.rows.Count() > 0
-        m.menu.SetFocus(true)
+    control = activeBrowseControl()
+    if control <> invalid
+        control.SetFocus(true)
+    else if m.libraryNav.visible
+        focusLibraryNavigation()
     else
         m.top.SetFocus(true)
     end if
@@ -50,7 +56,6 @@ sub closeNowPlaying()
     m.lyricsFocused = false
     m.player.visible = false
     m.browser.visible = true
-    if m.homeNav.visible and m.homeActions.Peek().action <> "nowPlaying" then buildHomeShortcuts()
     updateDock()
     focusBrowser()
     updateHelp()
@@ -59,7 +64,7 @@ end sub
 sub updateDock()
     m.dock.visible = m.current >= 0
     m.dockHint.text = "Right  Now playing"
-    if m.coverGrid.visible or m.playlistGrid.visible then m.dockHint.text = "*  Now Playing"
+    if m.coverGrid.visible or m.playlistGrid.visible then m.dockHint.text = "Up  Navigation"
 end sub
 
 sub updateUpNext()

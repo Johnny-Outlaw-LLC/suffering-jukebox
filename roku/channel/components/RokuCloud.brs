@@ -81,6 +81,7 @@ end sub
 
 sub clearCloudAccount()
     stopMedia()
+    m.libraryReady = false
     saveCloudSession("")
     m.signInEmail = ""
     m.tracks = []
@@ -100,6 +101,7 @@ end sub
 
 sub showCloudAccount(message as string)
     m.page = "account"
+    m.navSection = "account"
     showMenu("Account", message, [{ title: "Refresh library" }, { title: "Sign out" }], 0)
 end sub
 
@@ -128,7 +130,6 @@ sub showCloudLibrary(data as object)
         m.tracksById[track.id] = track
     end for
     rebuildAlbumIndex()
-    m.homeActionIndex = 0
     if m.tracks.Count() = 0 then m.libraryName = "This account has no uploaded audio yet."
     showHome(0)
 end sub

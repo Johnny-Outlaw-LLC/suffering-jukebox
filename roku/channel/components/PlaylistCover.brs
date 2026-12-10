@@ -26,8 +26,8 @@ sub renderCover()
     if count = 6 or count = 9 then columns = 3
     if count = 8 then columns = 4
     rows = count / columns
-    columnWidth = 234 / columns
-    rowHeight = 234 / rows
+    columnWidth = 220 / columns
+    rowHeight = 220 / rows
     for index = 0 to 8
         poster = m.posters[index]
         poster.visible = index < count
