@@ -35,6 +35,7 @@ sub init()
     initMosaicGrid()
     initSearch()
     initPlayer()
+    initHearts()
     initLyrics()
     m.menu.ObserveField("itemSelected", "selectRow")
     m.audio.ObserveField("state", "audioStateChanged")
@@ -283,6 +284,7 @@ sub playTrack(index as integer, stepSize as integer, manual as boolean)
     resetPlaybackProgress()
     m.playback.text = "Loading…"
     showNowPlaying()
+    loadHearts()
     if m.top.cloud
         resolveCloudStream(track, stepSize, manual)
     else
@@ -397,7 +399,9 @@ sub updateHelp()
             m.playerHelp.text = m.playerHelp.text + "     ·     Right  Lyrics"
         end if
     end if
-    if playbackControlFocused()
+    if m.heartButton.HasFocus()
+        m.playerHelp.text = "OK  Send a heart    ·    Left / Right  Playback controls    ·    Up  Now Playing"
+    else if playbackControlFocused()
         m.playerHelp.text = "Left / Right  Playback controls    ·    OK  Select    ·    Up  Now Playing"
     else if not m.lyricsFocused
         m.playerHelp.text = m.playerHelp.text + "    ·    Down  Controls"
