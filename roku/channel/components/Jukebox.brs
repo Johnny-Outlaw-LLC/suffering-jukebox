@@ -194,6 +194,8 @@ sub selectRow()
         chooseAlbum(index)
     else if m.page = "albumView"
         selectAlbumViewOption(row.action)
+    else if m.page = "artistSort"
+        selectBrowseSort("artist", row.action)
     else if m.page = "album"
         startQueue(m.albumTracks, index)
     else if m.page = "playlists"
@@ -202,6 +204,8 @@ sub selectRow()
         if row.action = "nowPlaying"
             showPlaylists(m.playlistIndex)
             showNowPlaying()
+        else if Left(row.action, 5) = "sort:"
+            selectBrowseSort("playlist", row.action)
         else
             savePlaylistMode(row.action)
             showPlaylists(m.playlistIndex)
@@ -220,18 +224,28 @@ end sub
 function shuffledTracks() as object
     result = []
     result.Append(m.tracks)
-    for index = result.Count() - 1 to 1 step -1
-        other = Rnd(index + 1) - 1
-        track = result[index]
-        result[index] = result[other]
-        result[other] = track
-    end for
+    shuffleItems(result)
     return result
 end function
 
+sub shuffleItems(items as object)
+    for index = items.Count() - 1 to 1 step -1
+        other = Rnd(index + 1) - 1
+        item = items[index]
+        items[index] = items[other]
+        items[other] = item
+    end for
+end sub
+
 sub startQueue(tracks as object, index as integer)
+    m.queueSource = tracks
     m.queue = []
     m.queue.Append(tracks)
+    m.queuePositions = []
+    for position = 0 to tracks.Count() - 1
+        m.queuePositions.Push(position)
+    end for
+    m.shufflePlayback = false
     playTrack(index)
 end sub
 
@@ -340,7 +354,8 @@ sub updateHelp()
     m.help.text = "OK  Select"
     if m.libraryNav.visible then m.help.text = m.help.text + "     ·     Up  Navigation"
     if m.page = "albums" or m.page = "artist" then m.help.text = m.help.text + "     ·     *  View options"
-    if m.page = "playlists" and m.playlists.Count() > 0 then m.help.text = m.help.text + "     ·     *  Playlist view"
+    if m.page = "home" and m.artists.Count() > 0 then m.help.text = m.help.text + "     ·     *  Sort"
+    if m.page = "playlists" and m.playlists.Count() > 0 then m.help.text = m.help.text + "     ·     *  View and sort"
     if m.current >= 0 then m.help.text = m.help.text + "     ·     Play/Pause"
     m.playerHelp.text = "Back  Library    ·    OK / Play  Pause    ·    Rewind / Fast Forward  Previous / Next"
     if m.lyricsPanel.visible and not m.lyricsTimed and m.nowPlaying
@@ -351,10 +366,15 @@ sub updateHelp()
         end if
     end if
     if m.skipNext.visible and not m.lyricsFocused then m.playerHelp.text = m.playerHelp.text + "    ·    Down  Skip Up Next"
+    m.playerHelp.text = m.playerHelp.text + "    ·    *  Settings"
 end sub
 
 function onKeyEvent(key as string, pressed as boolean) as boolean
     if not pressed then return false
+    if key = "options" and m.nowPlaying
+        showPlaybackSettings()
+        return true
+    end if
     if handleLyricsKey(key) then return true
     if m.nowPlaying and m.skipNext.visible
         if key = "down"
@@ -376,6 +396,8 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
             returnToAlbums()
         else if m.page = "artist"
             showHome(m.homeArtistIndex)
+        else if m.page = "artistSort"
+            showHome(m.homeArtistIndex)
         else if m.page = "albums"
             showHome(m.homeArtistIndex)
         else if m.page = "albumView"
@@ -394,6 +416,10 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
         return true
     end if
 
+    if key = "options" and m.page = "home" and not m.nowPlaying
+        if m.artists.Count() > 0 then showArtistSortOptions()
+        return true
+    end if
     if key = "options" and not m.nowPlaying and (m.page = "artist" or m.page = "albums")
         showAlbumViewOptions()
         return true

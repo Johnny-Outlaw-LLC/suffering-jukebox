@@ -53,7 +53,7 @@ sub showNowPlaying()
     m.player.visible = true
     m.loadingScreen.visible = false
     m.lyricsFocused = false
-    m.player.SetFocus(true)
+    if m.playbackDialog = invalid then m.player.SetFocus(true)
     updateUpNext()
     updateHelp()
 end sub
@@ -92,8 +92,60 @@ end sub
 sub skipUpNext()
     if not m.nowPlaying or m.current < 0 or m.current + 1 >= m.queue.Count() then return
     m.queue.Delete(m.current + 1)
+    m.queuePositions.Delete(m.current + 1)
     updateUpNext()
     updateHelp()
+end sub
+
+sub showPlaybackSettings()
+    if m.playbackDialog <> invalid then return
+    label = "Turn Shuffle On"
+    status = "Shuffle Playback is off."
+    if m.shufflePlayback
+        label = "Turn Shuffle Off"
+        status = "Shuffle Playback is on."
+    end if
+    dialog = CreateObject("roSGNode", "StandardMessageDialog")
+    dialog.title = "Now Playing settings"
+    dialog.message = [status]
+    dialog.buttons = [label, "Close"]
+    dialog.ObserveField("buttonSelected", "playbackSettingSelected")
+    dialog.ObserveField("wasClosed", "playbackSettingsClosed")
+    m.playbackDialog = dialog
+    m.top.dialog = dialog
+end sub
+
+sub playbackSettingSelected(event as object)
+    dialog = event.GetRoSGNode()
+    if m.playbackDialog = invalid or not dialog.IsSameNode(m.playbackDialog) then return
+    if dialog.buttonSelected = 0 and m.nowPlaying and m.current >= 0 then toggleQueueShuffle()
+    dialog.close = true
+end sub
+
+sub playbackSettingsClosed(event as object)
+    if m.playbackDialog = invalid or not event.GetRoSGNode().IsSameNode(m.playbackDialog) then return
+    m.playbackDialog = invalid
+    if m.nowPlaying then m.player.SetFocus(true)
+end sub
+
+sub toggleQueueShuffle()
+    m.shufflePlayback = not m.shufflePlayback
+    first = m.current + 1
+    remaining = []
+    for index = first to m.queuePositions.Count() - 1
+        remaining.Push(m.queuePositions[index])
+    end for
+    if m.shufflePlayback
+        shuffleItems(remaining)
+    else
+        remaining.Sort()
+    end if
+    for offset = 0 to remaining.Count() - 1
+        position = remaining[offset]
+        m.queuePositions[first + offset] = position
+        m.queue[first + offset] = m.queueSource[position]
+    end for
+    updateUpNext()
 end sub
 
 sub resetPlaybackProgress()

@@ -31,6 +31,7 @@ export async function GET(req: NextRequest) {
       name: row.name,
       owner: cleanEmail(row.user_email) === email ? "" : (row.user_name ?? ""),
       group: cleanEmail(row.user_email) === email ? 0 : (row.is_public ? 2 : 1),
+      added_at: row.created_at ?? null,
       track_ids: songIds.get(row.id) ?? [],
     })).sort((a, b) => a.group - b.group || a.name.localeCompare(b.name));
     return reply({ ok: true, playlists });

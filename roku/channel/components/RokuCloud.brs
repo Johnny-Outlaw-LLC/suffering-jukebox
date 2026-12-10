@@ -122,7 +122,8 @@ sub showCloudLibrary(data as object)
             if track.track <> invalid then number = Right("0000" + StrI(track.track).Trim(), 4)
             sortKey = LCase(track.artist) + Chr(1) + track.artist + Chr(1) + LCase(album) + Chr(1) + album
             sortKey = sortKey + Chr(1) + disc + number + LCase(track.title)
-            m.tracks.Push({ id: track.id, title: track.title, artist: track.artist, album: album, art: track["artworkUrl"], sortKey: sortKey })
+            m.tracks.Push({ id: track.id, title: track.title, artist: track.artist, album: album, art: track["artworkUrl"],
+                sortKey: sortKey, favorite: track.favorite = true, addedAt: track.addedAt })
         end if
     end for
     m.tracks.SortBy("sortKey")

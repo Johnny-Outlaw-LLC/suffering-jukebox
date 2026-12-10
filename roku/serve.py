@@ -6,6 +6,7 @@ import ipaddress
 import json
 import re
 import shutil
+from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -58,6 +59,10 @@ def scan(root, artist_names):
             media_format = FORMATS.get(path.suffix.lower())
             if media_format is None or not inside(path, resolved_folder):
                 continue
+            try:
+                added_at = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()
+            except OSError:
+                continue
 
             stream_format, content_type = media_format
             tags = read_tags(path)
@@ -72,6 +77,7 @@ def scan(root, artist_names):
                 "album": tags.get("album") or fallback_album,
                 "disc": number(tags.get("discnumber", "")),
                 "track": number(tags.get("tracknumber", "")),
+                "addedAt": added_at,
                 "format": stream_format,
                 "path": register(path, content_type),
                 "art": register(cover, "image/png" if cover.suffix == ".png" else "image/jpeg") if cover else "",

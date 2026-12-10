@@ -23,11 +23,13 @@ function albumIndex(tracks as object) as object
         if album = invalid
             title = track.album
             if title = "" then title = "Singles and other tracks"
-            album = { title: title, album: track.album, artist: track.artist, art: track.art, count: 0 }
+            album = { title: title, album: track.album, artist: track.artist, art: track.art, count: 0, favorites: 0, addedAt: "" }
             byName[key] = album
             albums.Push(album)
         end if
         album.count = album.count + 1
+        if track.favorite = true then album.favorites = album.favorites + 1
+        if track.addedAt <> invalid and track.addedAt > album.addedAt then album.addedAt = track.addedAt
         if (album.art = invalid or album.art = "") and track.art <> invalid then album.art = track.art
     end for
     return albums
@@ -35,7 +37,8 @@ end function
 
 sub rebuildAlbumIndex()
     m.albums = albumIndex(m.tracks)
-    m.artists = artistIndex(m.albums)
+    m.artistSource = artistIndex(m.albums)
+    m.artists = sortBrowseItems(m.artistSource, m.artistSort)
 end sub
 
 function artistIndex(albums as object) as object
@@ -45,11 +48,13 @@ function artistIndex(albums as object) as object
     for each album in albums
         artist = byName[album.artist]
         if artist = invalid
-            artist = { title: album.artist, art: album.art, count: 0 }
+            artist = { title: album.artist, art: album.art, count: 0, favorites: 0, addedAt: "" }
             byName[album.artist] = artist
             artists.Push(artist)
         end if
         artist.count = artist.count + album.count
+        if album.favorites <> invalid then artist.favorites = artist.favorites + album.favorites
+        if album.addedAt <> invalid and album.addedAt > artist.addedAt then artist.addedAt = album.addedAt
         if (artist.art = invalid or artist.art = "") and album.art <> invalid then artist.art = album.art
     end for
     return artists

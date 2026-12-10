@@ -25,6 +25,7 @@ export type CarplayTrack = {
   durationSeconds: number | null;
   source: CarplaySource;
   shared: boolean;
+  addedAt?: string | null;
   disc: number | null;
   track: number | null;
 };
@@ -201,7 +202,7 @@ export async function carplayLibrary(
       track: index + 1,
     });
   }
-  return catalog;
+  return forRoku ? catalog.map(track => ({ ...track, addedAt: uploadedAt.get(track.id) || null })) : catalog;
 }
 
 /// The B2 key to sign for one track, applying the same two rules as the

@@ -10,20 +10,31 @@ sub initMosaicGrid()
     m.mosaicGrid.ObserveField("itemSelected", "selectMosaicCover")
     m.playlistMode = m.sessionRegistry.Read("playlistView")
     if m.playlistMode <> "covers" then m.playlistMode = "details"
+    m.artistSort = m.sessionRegistry.Read("artistSort")
+    m.playlistSort = m.sessionRegistry.Read("playlistSort")
 end sub
 
 sub receivePlaylists(playlists as object)
     browsingHeader = m.libraryNav.IsInFocusChain() and m.navActions[m.navIndex].action <> "playlists"
     focusedTab = m.navIndex
-    m.playlists = []
+    m.playlistSource = []
     for each playlist in playlists
         tracks = []
+        favoriteTracks = {}
         for each id in playlist.track_ids
             track = m.tracksById[id]
-            if track <> invalid then tracks.Push(track)
+            if track <> invalid
+                tracks.Push(track)
+                if track.favorite = true then favoriteTracks[id] = true
+            end if
         end for
-        if tracks.Count() > 0 then m.playlists.Push({ title: playlist.name, owner: playlist.owner, tracks: tracks })
+        if tracks.Count() > 0
+            addedAt = playlist.added_at
+            if addedAt = invalid then addedAt = ""
+            m.playlistSource.Push({ title: playlist.name, owner: playlist.owner, tracks: tracks, count: tracks.Count(), favorites: favoriteTracks.Count(), addedAt: addedAt })
+        end if
     end for
+    m.playlists = sortBrowseItems(m.playlistSource, m.playlistSort)
     showPlaylists(0)
     if browsingHeader
         m.navIndex = focusedTab
@@ -38,7 +49,7 @@ sub showPlaylists(focusIndex as integer)
         return
     end if
     if m.playlistMode = "covers"
-        showMenu("Playlists", "Covers  ·  Use * to change view", [], 0)
+        showMenu("Playlists", "Covers  ·  " + browseSortTitle(m.playlistSort), [], 0)
         cards = []
         for each playlist in m.playlists
             cards.Push({ title: playlist.title, subtitle: songCount(playlist.tracks.Count()), covers: mosaicCovers(playlist.tracks) })
@@ -53,7 +64,7 @@ sub showPlaylists(focusIndex as integer)
         title = title + "  ·  " + songCount(playlist.tracks.Count())
         rows.Push({ title: title })
     end for
-    showMenu("Playlists", "Details  ·  Use * to change view", rows, focusIndex)
+    showMenu("Playlists", "Details  ·  " + browseSortTitle(m.playlistSort), rows, focusIndex)
 end sub
 
 function mosaicCovers(entries as object) as object
@@ -112,10 +123,81 @@ sub showPlaylistViewOptions()
     if m.playlistIndex < 0 then m.playlistIndex = 0
     m.page = "playlistView"
     rows = [{title: "Covers", action: "covers"}, {title: "Details", action: "details"}]
+    rows.Append(browseSortChoices())
     if m.current >= 0 then rows.Push({title: "Now Playing", action: "nowPlaying"})
     selectedTitle = "Details"
     if m.playlistMode = "covers" then selectedTitle = "Covers"
-    showMenu("Playlist view", "Current view  ·  " + selectedTitle, rows, 0)
+    showMenu("Playlist view", selectedTitle + "  ·  " + browseSortTitle(m.playlistSort), rows, 0)
+end sub
+
+function browseSortChoices() as object
+    return [
+        { title: "Default Order", action: "sort:default" }
+        { title: "Most Tracks", action: "sort:tracks" }
+        { title: "Favorites", action: "sort:favorites" }
+        { title: "Most Recently Added", action: "sort:recent" }
+    ]
+end function
+
+function browseSortTitle(mode as string) as string
+    for each choice in browseSortChoices()
+        if choice.action = "sort:" + mode then return choice.title
+    end for
+    return "Default Order"
+end function
+
+function sortBrowseItems(items as object, mode as string) as object
+    if mode <> "tracks" and mode <> "favorites" and mode <> "recent" then return items
+    ranked = []
+    byKey = {}
+    for index = 0 to items.Count() - 1
+        item = items[index]
+        if mode = "recent"
+            value = item.addedAt
+        else
+            count = item.count
+            if mode = "favorites" then count = item.favorites
+            value = Right("0000000000" + StrI(count).Trim(), 10)
+        end if
+        ' Keep the existing order when two cards have the same count or date.
+        tie = Right("00000000" + StrI(items.Count() - index).Trim(), 8)
+        key = value + Chr(1) + tie
+        ranked.Push(key)
+        byKey[key] = item
+    end for
+    ranked.Sort()
+    ordered = []
+    for index = ranked.Count() - 1 to 0 step -1
+        ordered.Push(byKey[ranked[index]])
+    end for
+    return ordered
+end function
+
+sub showArtistSortOptions()
+    if m.coverGrid.HasFocus() and m.coverGrid.itemFocused >= 0 then m.homeArtistIndex = m.coverGrid.itemFocused
+    m.page = "artistSort"
+    choices = browseSortChoices()
+    selected = 0
+    for index = 0 to choices.Count() - 1
+        if choices[index].action = "sort:" + m.artistSort then selected = index
+    end for
+    showMenu("Sort Artists", browseSortTitle(m.artistSort), choices, selected)
+end sub
+
+sub selectBrowseSort(kind as string, action as string)
+    mode = Mid(action, 6)
+    if kind = "artist"
+        m.artistSort = mode
+        m.artists = sortBrowseItems(m.artistSource, mode)
+        showHome(0)
+    else
+        m.playlistSort = mode
+        m.playlists = sortBrowseItems(m.playlistSource, mode)
+        m.playlistIndex = 0
+        showPlaylists(0)
+    end if
+    m.sessionRegistry.Write(kind + "Sort", mode)
+    m.sessionRegistry.Flush()
 end sub
 
 sub savePlaylistMode(mode as string)
@@ -223,7 +305,7 @@ sub showHome(focusIndex as integer)
     end if
     m.homeArtistIndex = 0
     if focusIndex >= 0 and focusIndex < m.artists.Count() then m.homeArtistIndex = focusIndex
-    showMenu("Artists", "", [], 0)
+    showMenu("Artists", browseSortTitle(m.artistSort), [], 0)
     cards = []
     for each artist in m.artists
         cards.Push({ title: artist.title, art: artist.art, subtitle: songCount(artist.count) })
@@ -315,9 +397,6 @@ function handleLibraryNavigation(key as string) as boolean
             focusLibraryNavigation()
             return true
         end if
-    else if key = "options" and m.page = "home"
-        focusLibraryNavigation()
-        return true
     end if
     return false
 end function

@@ -8,7 +8,11 @@ On an artist page, press **Options** to switch between **Albums** and **All Trac
 
 Use **Search** to find a song, artist, or album. **Playlists** shows playable songs in their original order and hides lists with no playable songs. Press **Options** in Playlists to switch between **Covers**, which combines album art from the playable tracks, and **Details**.
 
+Press **Options** in **Artists** or **Playlists** to sort by **Most Tracks**, **Favorites**, or **Most Recently Added**. Favorites ranks cards by the number of playable songs you’ve hearted. Recency uses the latest audio added for an artist or the playlist’s creation date.
+
 In **Now Playing**, press **Down** and select **Skip Up Next** to remove the next song from the current queue while the current song keeps playing. Timed lyrics follow the song. For untimed lyrics, press **Right**, scroll with **Up** and **Down**, then press **Left** to return to the playback controls. Press **Back** to browse while the song plays.
+
+Press **Options** in **Now Playing** to turn **Shuffle Playback** on or off. The song you’re listening to keeps playing, and turning Shuffle off restores the original order of the remaining songs.
 
 ## Stream your uploaded library
 

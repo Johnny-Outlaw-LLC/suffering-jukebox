@@ -1,8 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSjServiceClient } from "@/lib/sj-admin-auth";
+import { createSjServiceClient, JUKEBOX_SCHEMA } from "@/lib/sj-admin-auth";
 import { carKeyAccount, carKeyUser, carplayLibrary } from "@/lib/carplay-library";
 
 export const dynamic = "force-dynamic";
+
+async function rokuFavoriteTracks(sb: ReturnType<typeof createSjServiceClient>, userId: string) {
+  const favorites = new Set<string>();
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await sb.schema(JUKEBOX_SCHEMA).from("track_reactions")
+      .select("track_id")
+      .eq("user_id", userId)
+      .eq("reaction", "heart")
+      .order("id")
+      .range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    for (const row of data ?? []) if (row.track_id) favorites.add(row.track_id);
+    if (!data || data.length < pageSize) return favorites;
+  }
+}
 
 /// Everything the car can stream: the key holder's own uploads plus every
 /// artist-licensed song. No key still answers, with the licensed songs only.
@@ -14,12 +30,17 @@ export async function GET(req: NextRequest) {
     const sb = createSjServiceClient();
     const userId = await carKeyUser(sb, req);
     const forRoku = req.nextUrl.searchParams.get("device") === "roku";
-    const [tracks, account] = await Promise.all([
+    const [tracks, account, favorites] = await Promise.all([
       carplayLibrary(sb, userId, req.nextUrl.origin, forRoku),
       userId ? carKeyAccount(sb, userId).catch(() => null) : null,
+      forRoku && userId ? rokuFavoriteTracks(sb, userId).catch(error => {
+        console.error("[roku:library-favorites]", error);
+        return null;
+      }) : null,
     ]);
     return NextResponse.json(
-      { ok: true, signedIn: Boolean(userId), account, tracks },
+      { ok: true, signedIn: Boolean(userId), account,
+        tracks: favorites ? tracks.map(track => ({ ...track, favorite: favorites.has(track.id) })) : tracks },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } },
     );
   } catch (error) {
