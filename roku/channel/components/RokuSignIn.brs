@@ -1,11 +1,12 @@
 sub showSignIn(message as string)
     m.page = "signin"
-    showMenu("Sign in", message, [{ title: "Sign in with email" }], 0)
+    showMenu("Sign in", message, [{ title: "Sign in with email" }, { title: "Enter an emailed code" }], 0)
 end sub
 
 sub beginEmailSignIn()
     if m.signInBusy = true then return
     m.signInBusy = true
+    m.useExistingCode = false
     if m.store <> invalid then m.store.UnobserveField("userData")
     m.store = CreateObject("roSGNode", "ChannelStore")
     m.store.ObserveField("userData", "rokuEmailReceived")
@@ -29,7 +30,9 @@ sub rokuEmailReceived()
 end sub
 
 sub askEmail(note as string)
-    messages = ["We’ll email you a code to sign in."]
+    message = "We’ll email you a code to sign in."
+    if m.useExistingCode then message = "Enter the email address that received the code."
+    messages = [message]
     if note <> "" then messages.Unshift(note)
     dialog = signInKeyboard("Your email", "email", m.signInEmail, messages, ["Continue", "Cancel"])
     showAuthDialog(dialog, "email")
@@ -42,8 +45,7 @@ sub askCode(note as string)
     dialog.title = "Enter the code"
     dialog.message = messages
     dialog.buttons = ["Sign in", "Email a new code", "Use a different email", "Use my password"]
-    dialog.pinPad.pinLength = m.signInDigits
-    dialog.pinPad.secureMode = false
+    dialog.textEditBox.maxTextLength = m.signInDigits
     showAuthDialog(dialog, "code")
 end sub
 
@@ -94,11 +96,15 @@ sub authButtonSelected(event as object)
     kind = m.authDialogKind
     if label = "Continue" and kind = "email"
         m.signInEmail = dialog.text.Trim()
-        sendEmailCode()
+        if Instr(1, m.signInEmail, "@") < 2 or Instr(1, m.signInEmail, ".") = 0
+            askEmail("Enter the email address on your account.")
+        else if m.useExistingCode
+            askCode("")
+        else
+            sendEmailCode()
+        end if
     else if label = "Sign in" and kind = "code"
-        code = dialog.pin
-        if code = invalid or code = "" then code = dialog.pinPad.pin
-        submitEmailSignIn("verify", { action: "verify", email: m.signInEmail, code: code }, "Checking the code…")
+        submitEmailSignIn("verify", { action: "verify", email: m.signInEmail, code: dialog.pin }, "Checking the code…")
     else if label = "Sign in" and kind = "password"
         submitEmailSignIn("password", { action: "password", email: m.signInEmail, password: dialog.text }, "Signing in…")
     else if label = "Email a new code" or label = "Email me a code instead"

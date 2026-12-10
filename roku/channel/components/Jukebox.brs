@@ -18,6 +18,7 @@ sub init()
     m.page = "loading"
     m.videoActive = false
     m.signInEmail = ""
+    m.signInDigits = 4
     m.menu.ObserveField("itemSelected", "selectRow")
     m.audio.ObserveField("state", "audioStateChanged")
     m.video.ObserveField("state", "videoStateChanged")
@@ -150,7 +151,12 @@ sub selectRow()
     if m.page = "retry"
         loadLibrary()
     else if m.page = "signin"
-        beginEmailSignIn()
+        if index = 0
+            beginEmailSignIn()
+        else if m.signInBusy <> true
+            m.useExistingCode = true
+            askEmail("")
+        end if
     else if m.page = "account"
         if index = 0
             loadLibrary()
