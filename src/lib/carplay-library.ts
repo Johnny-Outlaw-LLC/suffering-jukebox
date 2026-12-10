@@ -4,10 +4,9 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { JUKEBOX_SCHEMA } from "@/lib/sj-admin-auth";
 import { approvedArtistAudioTracks } from "@/lib/bg-audio-eligibility";
 
-/// What the car can stream without a download: the listener's own locker, plus
-/// every song an artist has licensed. The three /api/sj-carplay-* routes read
-/// from here so the list the car shows and the songs it is allowed to start
-/// can never disagree.
+/// What Roku and CarPlay can stream: the listener's private and shared audio
+/// libraries, plus every song an artist has licensed. The list and stream
+/// resolver use the same upload owners and give the listener's own file priority.
 ///
 /// Artist-licensed songs follow the mobile-background rule (any approved
 /// agreement, any version), because that is what the car is: background play.
@@ -24,6 +23,7 @@ export type CarplayTrack = {
   artworkUrl: string | null;
   durationSeconds: number | null;
   source: CarplaySource;
+  shared: boolean;
   disc: number | null;
   track: number | null;
 };
@@ -84,6 +84,13 @@ export async function carKeyAccount(sb: SupabaseClient, userId: string): Promise
 
 const CHUNK = 200;
 
+async function privateAudioUploaders(sb: SupabaseClient, userId: string): Promise<string[]> {
+  const { data, error } = await sb.schema(JUKEBOX_SCHEMA).from("audio_library_shares")
+    .select("owner_user_id").eq("recipient_user_id", userId).order("created_at").order("owner_user_id");
+  if (error) throw error;
+  return [userId, ...(data ?? []).map((row) => row.owner_user_id as string)];
+}
+
 async function inChunks<T>(ids: string[], fetch: (part: string[]) => Promise<T[]>): Promise<T[]> {
   const out: T[] = [];
   for (let i = 0; i < ids.length; i += CHUNK) out.push(...await fetch(ids.slice(i, i + CHUNK)));
@@ -92,7 +99,7 @@ async function inChunks<T>(ids: string[], fetch: (part: string[]) => Promise<T[]
 
 /// Track ids -> car rows. Tracks the catalogue no longer holds are dropped.
 async function describe(sb: SupabaseClient, sourceById: Map<string, CarplaySource>,
-  durationById: Map<string, number | null>, origin: string): Promise<CarplayTrack[]> {
+  durationById: Map<string, number | null>, sharedIds: Set<string>, origin: string): Promise<CarplayTrack[]> {
   const ids = [...sourceById.keys()];
   if (!ids.length) return [];
   const tracks = await inChunks(ids, async (part) => {
@@ -132,6 +139,7 @@ async function describe(sb: SupabaseClient, sourceById: Map<string, CarplaySourc
       artworkUrl: art,
       durationSeconds: fileSeconds || (t.duration_ms ? Math.round(t.duration_ms / 1000) : null),
       source: sourceById.get(t.id)!,
+      shared: sharedIds.has(t.id),
       disc: t.disc_number ?? null,
       track: t.track_number ?? null,
     };
@@ -143,47 +151,77 @@ export async function carplayLibrary(
 ): Promise<CarplayTrack[]> {
   const sourceById = new Map<string, CarplaySource>();
   const durationById = new Map<string, number | null>();
+  const sharedIds = new Set<string>();
+  const uploadedAt = new Map<string, string>();
 
   const licensed = await approvedArtistAudioTracks(sb);
   licensed.forEach((row) => sourceById.set(row.track_id, "artist"));
 
   if (userId) {
-    // Own uploads win the label: "mine" is the one that still plays if the
-    // artist later withdraws the licence.
-    let after: string | null = null;
-    const pageSize = 1000;
-    for (;;) {
-      const query = sb.schema(JUKEBOX_SCHEMA).from("track_audio")
-        .select("id,track_id,storage_path,duration_seconds").eq("uploaded_by", userId)
-        .order("id").limit(pageSize);
-      if (after) query.gt("id", after);
-      const { data, error } = await query;
-      if (error) throw error;
-      const rows = data ?? [];
-      for (const row of rows) {
-        if (!row.storage_path) continue;
-        sourceById.set(row.track_id, "mine");
-        durationById.set(row.track_id, Number(row.duration_seconds) || null);
+    const uploaders = await privateAudioUploaders(sb, userId);
+    for (const uploader of uploaders) {
+      let after: string | null = null;
+      const pageSize = 1000;
+      for (;;) {
+        const query = sb.schema(JUKEBOX_SCHEMA).from("track_audio")
+          .select("id,track_id,storage_path,duration_seconds,created_at").eq("uploaded_by", uploader)
+          .order("id").limit(pageSize);
+        if (after) query.gt("id", after);
+        const { data, error } = await query;
+        if (error) throw error;
+        const rows = data ?? [];
+        for (const row of rows) {
+          if (!row.storage_path || !isSafeOwnPath(row.storage_path, uploader, row.track_id)) continue;
+          if (sourceById.get(row.track_id) === "mine") continue;
+          // Existing clients use "mine" for the private, playable library.
+          sourceById.set(row.track_id, "mine");
+          durationById.set(row.track_id, Number(row.duration_seconds) || null);
+          uploadedAt.set(row.track_id, row.created_at ?? "");
+          if (uploader !== userId) sharedIds.add(row.track_id);
+        }
+        if (rows.length < pageSize) break;
+        after = rows[rows.length - 1].id;
       }
-      if (rows.length < pageSize) break;
-      after = rows[rows.length - 1].id;
     }
   }
-  return describe(sb, sourceById, durationById, origin);
+  const catalog = await describe(sb, sourceById, durationById, sharedIds, origin);
+  const described = new Set(catalog.map((track) => track.id));
+  const unmatched = [...uploadedAt].filter(([id]) => !described.has(id))
+    .sort(([leftId, leftDate], [rightId, rightDate]) => leftDate.localeCompare(rightDate) || leftId.localeCompare(rightId));
+  for (const [index, [id, createdAt]] of unmatched.entries()) {
+    const date = createdAt.slice(0, 10);
+    catalog.push({
+      id,
+      title: `Upload ${index + 1}${date ? ` · ${date}` : ""}`,
+      artist: "Unmatched uploads",
+      album: "Uploaded audio",
+      artworkUrl: null,
+      durationSeconds: durationById.get(id) ?? null,
+      source: "mine",
+      shared: sharedIds.has(id),
+      disc: null,
+      track: index + 1,
+    });
+  }
+  return catalog;
 }
 
 /// The B2 key to sign for one track, applying the same two rules as the
-/// library: the caller's own upload first, then an artist licence.
+/// library: the caller's own upload, a shared upload, then an artist licence.
 export async function carplayStoragePath(
   sb: SupabaseClient, trackId: string, userId: string | null,
 ): Promise<string | null> {
   if (userId) {
+    const uploaders = await privateAudioUploaders(sb, userId);
     const { data, error } = await sb.schema(JUKEBOX_SCHEMA).from("track_audio")
-      .select("track_id,storage_path").eq("uploaded_by", userId).eq("track_id", trackId)
-      .order("created_at", { ascending: false }).limit(1);
+      .select("uploaded_by,storage_path").in("uploaded_by", uploaders).eq("track_id", trackId)
+      .order("created_at", { ascending: false });
     if (error) throw error;
-    const path = data?.[0]?.storage_path;
-    if (path && isSafeOwnPath(path, userId, trackId)) return path;
+    for (const uploader of uploaders) {
+      const row = data?.find((item) => item.uploaded_by === uploader && item.storage_path &&
+        isSafeOwnPath(item.storage_path, uploader, trackId));
+      if (row) return row.storage_path;
+    }
   }
   const [licensed] = await approvedArtistAudioTracks(sb, [trackId]);
   if (!licensed) return null;
