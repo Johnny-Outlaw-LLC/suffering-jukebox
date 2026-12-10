@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { dashboardHtml } from './_load.mjs';
 
 test('mobile playlist browsing gives albums a readable three-column layout', () => {
-  assert.match(dashboardHtml, /#admOverlay \.plb-results \{ max-height:min\(52dvh,560px\)/);
+  // A fixed height, not a cap, since 69996a6: results keep their size while a search runs.
+  assert.match(dashboardHtml, /#admOverlay \.plb-results \{ height:min\(52dvh,560px\); max-height:none;/);
   assert.match(dashboardHtml, /grid-template-areas:"art info caret" "art views caret" "art add caret"/);
   assert.match(dashboardHtml, /#admOverlay \.list-album-row \.list-name[\s\S]{0,220}white-space:normal/);
 });
