@@ -19,12 +19,12 @@ test('background availability and quota include uploads beyond the first 1,000 r
         const query = {
           select: () => query,
           eq(column, value) {
-            assert.equal(column, 'uploaded_by');
+            assert.equal(column, table === 'audio_library_shares' ? 'recipient_user_id' : 'uploaded_by');
             assert.equal(value, owner);
             return query;
           },
           order(column) {
-            assert.equal(column, 'id');
+            if (table === 'track_audio') assert.equal(column, 'id');
             return query;
           },
           gt(column, value) {

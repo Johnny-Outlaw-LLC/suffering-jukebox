@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getAuthUser, createSjServiceClient, JUKEBOX_SCHEMA } from "@/lib/sj-admin-auth";
 import { approvedArtistAudioTracks, onDemandArtistAudioTracks } from "@/lib/bg-audio-eligibility";
 import { ARTIST_AGREEMENT_VERSION } from "@/lib/artist-rights";
-import { readPersonalAudio } from "@/lib/personal-audio";
+import { audioUploadOwners, readPersonalAudio } from "@/lib/personal-audio";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -19,9 +19,7 @@ export const runtime = "nodejs";
 /// every artist nobody had visited yet and the filter would empty the grid.
 ///
 /// Two sources, matching what loadTrackAudio would actually hand the player:
-///  - the caller's own uploads, scoped to their user id exactly as the RLS
-///    policy on jukebox.track_audio would (service role is used only to do the
-///    joins in one round trip, never to widen who can see what)
+///  - the caller's own uploads and libraries explicitly shared with them
 ///  - artist-licensed tracks, identical for everyone
 const CHUNK = 200;
 
@@ -61,7 +59,8 @@ export async function GET(req: NextRequest) {
 
     const trackIds = new Set<string>();
     if (user) {
-      const rows = await readPersonalAudio(sb, user.id);
+      const owners = await audioUploadOwners(sb, user.id);
+      const rows = (await Promise.all(owners.map(owner => readPersonalAudio(sb, owner)))).flat();
       rows.forEach((row) => row.track_id && trackIds.add(row.track_id));
     }
     const [approved, discoverable] = await Promise.all([

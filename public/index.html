@@ -12995,7 +12995,7 @@ async function sjDlEnsureUrls(trackIds) {
     (rows || []).forEach(r => {
       if (!r.url || !r.trackId) return;
       taData[r.trackId] = Object.assign({}, taData[r.trackId], {
-        url: r.url, path: r.path, duration: Number(r.duration) || null,
+        url: r.url, path: r.path, duration: Number(r.duration) || null, uploadedBy: r.uploadedBy,
       });
     });
   }
@@ -17548,8 +17548,8 @@ function ytpOpenInYouTube() {
 }
 
 // ── True background play via private user-uploaded audio ───────
-// The YouTube embed can't sound while the page is hidden, but tracks whose
-// signed-in user uploaded an audio file (jukebox.track_audio) can: on hide we
+// The YouTube embed can't sound while the page is hidden, but tracks with
+// audio in the listener's own or shared libraries can: on hide we
 // hand the sound to a real <audio> element at the same position, and on
 // return we hand it back to the embed. The OS media pipeline owns the audio
 // element, so lock-screen play/pause/next/prev and screen-off playback work.
@@ -35534,7 +35534,7 @@ async function loadYTVideoIds(trackIds) {
   return map;
 }
 
-// Personal audio always wins and remains owner-only. On mobile only, missing
+// Personal and shared library audio wins. On mobile only, missing
 // tracks may receive approved artist audio for Background Play. Eligible songs
 // prefer it by default on phones; desktop playback remains on YouTube.
 async function loadTrackAudio(trackIds) {
@@ -35561,7 +35561,7 @@ async function loadTrackAudio(trackIds) {
           duration: Number(r.duration) || null,
           isPublic: false,
           artistLicensed: false,
-          uploadedBy: uid,
+          uploadedBy: r.uploadedBy || uid,
         };
       });
     }

@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { JUKEBOX_SCHEMA } from "@/lib/sj-admin-auth";
 import { approvedArtistAudioTracks } from "@/lib/bg-audio-eligibility";
+import { audioUploadOwners } from "@/lib/personal-audio";
 
 /// What Roku and CarPlay can stream: the listener's private and shared audio
 /// libraries, plus every song an artist has licensed. The list and stream
@@ -85,13 +86,6 @@ export async function carKeyAccount(sb: SupabaseClient, userId: string): Promise
 
 const CHUNK = 200;
 
-async function privateAudioUploaders(sb: SupabaseClient, userId: string): Promise<string[]> {
-  const { data, error } = await sb.schema(JUKEBOX_SCHEMA).from("audio_library_shares")
-    .select("owner_user_id").eq("recipient_user_id", userId).order("created_at").order("owner_user_id");
-  if (error) throw error;
-  return [userId, ...(data ?? []).map((row) => row.owner_user_id as string)];
-}
-
 async function inChunks<T>(ids: string[], fetch: (part: string[]) => Promise<T[]>): Promise<T[]> {
   const out: T[] = [];
   for (let i = 0; i < ids.length; i += CHUNK) out.push(...await fetch(ids.slice(i, i + CHUNK)));
@@ -161,7 +155,7 @@ export async function carplayLibrary(
   }
 
   if (userId) {
-    const uploaders = await privateAudioUploaders(sb, userId);
+    const uploaders = await audioUploadOwners(sb, userId);
     for (const uploader of uploaders) {
       let after: string | null = null;
       const pageSize = 1000;
@@ -216,7 +210,7 @@ export async function carplayStoragePath(
   sb: SupabaseClient, trackId: string, userId: string | null, forRoku = false,
 ): Promise<string | null> {
   if (userId) {
-    const uploaders = await privateAudioUploaders(sb, userId);
+    const uploaders = await audioUploadOwners(sb, userId);
     const { data, error } = await sb.schema(JUKEBOX_SCHEMA).from("track_audio")
       .select("uploaded_by,storage_path").in("uploaded_by", uploaders).eq("track_id", trackId)
       .order("created_at", { ascending: false });

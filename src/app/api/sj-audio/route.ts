@@ -11,6 +11,7 @@ import {
 import { getAuthUser, createSjServiceClient, JUKEBOX_SCHEMA } from "@/lib/sj-admin-auth";
 import { getUserLevel, USER_STORAGE_LIMITS } from "@/lib/user-levels";
 import { recalcStorageUsed } from "@/lib/bg-entitlement";
+import { audioUploadOwners } from "@/lib/personal-audio";
 
 export const dynamic = "force-dynamic";
 
@@ -72,31 +73,39 @@ export async function GET(req: NextRequest) {
 
   try {
     const sb = createSjServiceClient();
+    const owners = await audioUploadOwners(sb, user.id);
     const { data, error } = await sb
       .schema(JUKEBOX_SCHEMA)
       .from("track_audio")
       .select("track_id,storage_path,duration_seconds,uploaded_by")
-      .eq("uploaded_by", user.id)
+      .in("uploaded_by", owners)
       .in("track_id", trackIds);
     if (error) throw error;
-    const ownRows = (data || []).filter((row) =>
-      Boolean(row.storage_path) && isOwnedAudioKey(row.storage_path!, user.id, row.track_id),
-    );
+    const rowsByTrack = new Map<string, NonNullable<typeof data>[number]>();
+    for (const owner of owners) {
+      for (const row of data ?? []) {
+        if (row.uploaded_by === owner && !rowsByTrack.has(row.track_id)
+          && row.storage_path && isOwnedAudioKey(row.storage_path, owner, row.track_id)) {
+          rowsByTrack.set(row.track_id, row);
+        }
+      }
+    }
+    const visibleRows = [...rowsByTrack.values()];
     // Every file plays from B2, legacy `trackId/file` keys included: the
     // 2026-09-18 run of scripts/migrate-sj-audio-to-b2.mjs copied each one
     // across under the same key and verified its size. Presigning is local
     // (no request per row), but stays bounded anyway.
     const urlByPath = new Map<string, string>();
     const B2_CONCURRENCY = 8;
-    for (let i = 0; i < ownRows.length; i += B2_CONCURRENCY) {
-      const chunk = ownRows.slice(i, i + B2_CONCURRENCY);
+    for (let i = 0; i < visibleRows.length; i += B2_CONCURRENCY) {
+      const chunk = visibleRows.slice(i, i + B2_CONCURRENCY);
       const urls = await Promise.all(chunk.map((row) => createB2DownloadUrl(row.storage_path!)));
       chunk.forEach((row, j) => { if (urls[j]) urlByPath.set(row.storage_path!, urls[j]!); });
     }
 
     // A row we could not sign is skipped rather than failing the whole batch,
     // so one bad object cannot cost the caller an entire album.
-    const tracks = ownRows.flatMap((row) => {
+    const tracks = visibleRows.flatMap((row) => {
       const url = urlByPath.get(row.storage_path!);
       if (!url) return [];
       return [{

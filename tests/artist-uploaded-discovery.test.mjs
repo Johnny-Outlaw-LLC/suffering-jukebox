@@ -42,7 +42,7 @@ test('availability identifies public artist uploads separately from private back
     'sj-admin-auth':{getAuthUser:async()=>({id:'listener'}),createSjServiceClient:()=>sb,JUKEBOX_SCHEMA:'jukebox'},
     'bg-audio-eligibility':{approvedArtistAudioTracks:async()=>[{track_id:'approved'}],onDemandArtistAudioTracks:async()=>[{track_id:'original',artist_id:'artist'}]},
     'artist-rights':{ARTIST_AGREEMENT_VERSION:'current'},
-    'personal-audio':{readPersonalAudio:async()=>[{track_id:'personal'}]},
+    'personal-audio':{audioUploadOwners:async id=>[id],readPersonalAudio:async()=>[{track_id:'personal'}]},
   });
   const response=await route.GET({});const body=await response.json();
   assert.deepEqual(body.trackIds,['personal','approved']);
