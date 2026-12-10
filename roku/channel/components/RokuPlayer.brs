@@ -198,10 +198,10 @@ sub playbackDialogSelected(event as object)
     if index < 0 or index >= dialog.buttons.Count() then return
     if m.playbackDialogKind = "breakScope"
         m.breakScope = m.breakScopes[index]
-        openPlaybackDialog("How long?", ["Choose how long to skip this music."], ["7 Days", "30 Days", "90 Days", "180 Days"], "breakDuration")
+        openPlaybackDialog("How long?", ["Choose how long to skip this music."], ["7 Days", "30 Days", "90 Days", "180 Days", "Never Play Again"], "breakDuration")
         return
     else if m.playbackDialogKind = "breakDuration"
-        days = [7, 30, 90, 180]
+        days = [7, 30, 90, 180, "never"]
         requestPlaybackBreak(days[index])
     end if
     dialog.close = true
@@ -239,7 +239,7 @@ sub showBreakScopes()
     openPlaybackDialog("Take a Break", ["Choose which music to skip in the queue."], buttons, "breakScope")
 end sub
 
-sub requestPlaybackBreak(days as integer)
+sub requestPlaybackBreak(days as dynamic)
     if m.breakTask <> invalid then return
     cancelBreakRefresh()
     m.pendingBreakTarget = m.breakTarget
@@ -299,7 +299,8 @@ sub playbackBreakSaved(event as object)
         if scope = "artist" then matches = track.artistId = target.artistId
         if matches
             previous = m.playbackBreaks[track.id]
-            if previous = invalid or (previous <> 0 and previous < data.until) then m.playbackBreaks[track.id] = data.until
+            ' until 0 is Never play again: it replaces any timed break and is never shortened.
+            if previous = invalid or (previous <> 0 and (data.until = 0 or previous < data.until)) then m.playbackBreaks[track.id] = data.until
         end if
     end for
     if m.current >= 0 and rokuBreakUntil(m.queue[m.current]) <> invalid
@@ -307,7 +308,13 @@ sub playbackBreakSaved(event as object)
     else
         updateUpNext()
     end if
-    if m.nowPlaying then showPlaybackNotice("Playback break saved", "The break applies to your Roku and web queues.")
+    if m.nowPlaying
+        if data.until = 0
+            showPlaybackNotice("Never play again", "This music won’t play again on your Roku or web queues.")
+        else
+            showPlaybackNotice("Playback break saved", "The break applies to your Roku and web queues.")
+        end if
+    end if
 end sub
 
 sub toggleQueueShuffle()

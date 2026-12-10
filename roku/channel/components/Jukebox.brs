@@ -277,7 +277,11 @@ sub playTrack(index as integer, stepSize as integer, manual as boolean)
     clearLyrics()
     m.song.text = rokuDisplayText(track.title)
     m.credit.text = rokuDisplayText(track.artist)
-    if track.album <> "" then m.credit.text = m.credit.text + "  ·  " + rokuDisplayText(track.album)
+    if track.album <> ""
+        m.credit.text = m.credit.text + "  ·  " + rokuDisplayText(track.album)
+        year = releaseYear(track.releaseDate)
+        if year <> "" then m.credit.text = m.credit.text + " (" + year + ")"
+    end if
     m.art.uri = libraryArt(track.art)
     m.dockArt.uri = m.art.uri
     m.dockTitle.text = m.song.text + "  ·  " + rokuDisplayText(track.artist)
@@ -392,9 +396,9 @@ sub updateHelp()
     end if
     if m.current >= 0 then m.help.text = m.help.text + "     ·     Play/Pause"
     m.playerHelp.text = "Back  Library    ·    OK / Play  Pause    ·    Rewind / Fast Forward  Tracks"
-    if m.lyricsPanel.visible and m.lyricsScrollbar.visible and m.nowPlaying
+    if m.lyricsPanel.visible and m.nowPlaying
         if m.lyricsFocused
-            m.playerHelp.text = "Up / Down  Scroll lyrics     ·     Left  Playback controls     ·     Back  Library"
+            m.playerHelp.text = "Up / Down  Scroll    ·    Rewind / Fast Forward  Text size    ·    Left  Playback controls"
         else
             m.playerHelp.text = m.playerHelp.text + "     ·     Right  Lyrics"
         end if
@@ -465,4 +469,13 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
         return true
     end if
     return false
+end function
+
+' The year from a release date such as 1994-03-08, or an empty string.
+function releaseYear(date as dynamic) as string
+    if date = invalid then return ""
+    if type(date) <> "roString" and type(date) <> "String" then return ""
+    year = Left(date, 4)
+    if Len(year) <> 4 or year.ToInt() < 1000 then return ""
+    return year
 end function

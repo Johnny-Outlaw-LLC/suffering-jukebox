@@ -55,8 +55,10 @@ export async function POST(req: NextRequest) {
     if (!userId) return reply({ ok: false, error: "Sign in to heart a song." }, 401);
     const body = await req.json().catch(() => null);
     const trackId = typeof body?.trackId === "string" ? body.trackId : "";
-    const device = deviceId(body?.deviceId);
-    if (!isUuid(trackId) || !device) return reply({ ok: false, error: "Invalid heart." }, 400);
+    // A Roku that cannot report its id still gets its heart saved: the device
+    // id is only a label, and some sideloaded channels report an empty one.
+    const device = deviceId(body?.deviceId) ?? "roku";
+    if (!isUuid(trackId)) return reply({ ok: false, error: "Invalid track." }, 400);
     // Only songs this account can actually play on the Roku, so a key cannot
     // be used to pile hearts onto arbitrary catalog tracks.
     if (!await carplayStoragePath(sb, trackId, userId, true)) {

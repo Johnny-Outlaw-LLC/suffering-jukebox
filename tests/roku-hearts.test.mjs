@@ -65,7 +65,8 @@ test('a Roku heart is one heart row for the signed-in account, on a song it can 
   const body = { trackId, deviceId: 'roku-abcdef123456', positionMs: 61234.4, userId: 'other-user' };
   assert.equal((await hearts.POST(post(body))).status, 401);
   state.userId = 'listener';
-  assert.equal((await hearts.POST(post({ ...body, deviceId: 'short' }))).status, 400);
+  // A missing or short device id no longer blocks the heart (it used to fail as "Invalid heart").
+  assert.equal((await hearts.POST(post({ ...body, deviceId: 'roku-' }))).status, 404);
   assert.equal((await hearts.POST(post({ ...body, trackId: 'nope' }))).status, 400);
   assert.equal((await hearts.POST(post(body))).status, 404);
   assert.deepEqual(inserts, []);
@@ -77,18 +78,20 @@ test('a Roku heart is one heart row for the signed-in account, on a song it can 
     track_id: trackId, reaction: 'heart', user_id: 'listener', device_id: 'roku-abcdef123456', position_ms: 61234,
   }]);
   assert.deepEqual(await response.json(), { ok: true, hearts: 3, mine: 2 });
+  assert.equal((await hearts.POST(post({ ...body, deviceId: 'roku-' }))).status, 200);
+  assert.equal(inserts.at(-1).device_id, 'roku');
 
   await hearts.POST(post({ ...body, positionMs: null }));
   assert.equal(inserts.at(-1).position_ms, null);
 });
 
 test('Now Playing has a focusable heart with a counter between Skip and Shuffle', () => {
-  const scene = readRepoFile('roku/channel/components/Jukebox.xml');
+  const scene = readRepoFile('roku/channel/components/Jukebox.xml').replace(/\r\n/g, '\n');
   assert.match(scene, /<script type="text\/brightscript" uri="pkg:\/components\/RokuHearts\.brs" \/>/);
   for (const id of ['heartButton', 'heartIcon', 'heartCount', 'heartPulse']) assert.match(scene, new RegExp(`id="${id}"`));
-  const player = readRepoFile('roku/channel/components/RokuPlayer.brs');
+  const player = readRepoFile('roku/channel/components/RokuPlayer.brs').replace(/\r\n/g, '\n');
   assert.match(player, /controls\.Push\(m\.skipNext\)\n\s+if m\.heartButton\.visible then controls\.Push\(m\.heartButton\)\n\s+controls\.Push\(m\.shuffleButton\)/);
-  const hearts = readRepoFile('roku/channel/components/RokuHearts.brs');
+  const hearts = readRepoFile('roku/channel/components/RokuHearts.brs').replace(/\r\n/g, '\n');
   assert.match(hearts, /path = "\/api\/roku\/hearts"/);
   assert.match(hearts, /track\.favorite = true/);
 });

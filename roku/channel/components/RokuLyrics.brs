@@ -1,3 +1,31 @@
+' Lyric text sizes in pixels, smallest to largest. Index 1 is the original size.
+function lyricSizes() as object
+    return [
+        { name: "Small", px: 30 },
+        { name: "Default", px: 36 },
+        { name: "Large", px: 44 },
+        { name: "Larger", px: 54 },
+        { name: "Largest", px: 66 }
+    ]
+end function
+
+' Each row holds up to two wrapped lines inside the lyrics area.
+function lyricRowLayout(px as integer, areaHeight as integer) as object
+    height = px * 2 + 1
+    pitch = height + 2
+    rows = Int((areaHeight + 2) / pitch)
+    if rows < 1 then rows = 1
+    return { height: height, pitch: pitch, rows: rows }
+end function
+
+function lyricFont(uri as string, px as integer) as object
+    holder = CreateObject("roSGNode", "Label")
+    holder.font = uri
+    font = holder.font
+    font.size = px
+    return font
+end function
+
 sub initLyrics()
     m.lyricsPanel = m.top.FindNode("lyricsPanel")
     m.lyricsTitle = m.top.FindNode("lyricsTitle")
@@ -6,12 +34,62 @@ sub initLyrics()
     m.lyricsScrollRail = m.top.FindNode("lyricsScrollRail")
     m.lyricsScrollThumb = m.top.FindNode("lyricsScrollThumb")
     m.lyricLabels = []
-    for index = 0 to 4
-        label = m.top.FindNode("lyric" + index.ToStr())
-        label.font = m.context.font
+    m.lyricSize = 1
+    saved = m.sessionRegistry.Read("lyricsSize")
+    if saved <> ""
+        index = saved.ToInt()
+        if index >= 0 and index < lyricSizes().Count() then m.lyricSize = index
+    end if
+    m.lyricsFocused = false
+    layoutLyrics()
+    clearLyrics()
+end sub
+
+' Rebuild the lyric rows for the current text size.
+sub layoutLyrics()
+    size = lyricSizes()[m.lyricSize]
+    layout = lyricRowLayout(size.px, 373)
+    m.lyricFont = lyricFont("font:SmallSystemFont", size.px)
+    m.lyricActiveFont = lyricFont("font:SmallBoldSystemFont", size.px)
+    for each label in m.lyricLabels
+        m.lyricsPanel.RemoveChild(label)
+    end for
+    m.lyricLabels = []
+    for index = 0 to layout.rows - 1
+        label = CreateObject("roSGNode", "Label")
+        label.translation = [0, 56 + index * layout.pitch]
+        label.width = 995
+        label.height = layout.height
+        label.wrap = true
+        label.maxLines = 2
+        label.font = m.lyricFont
+        m.lyricsPanel.AppendChild(label)
         m.lyricLabels.Push(label)
     end for
-    clearLyrics()
+end sub
+
+' Keep the sung line a little above the middle of the visible rows.
+function lyricLeadRows() as integer
+    return Int((m.lyricLabels.Count() - 1) / 2)
+end function
+
+sub changeLyricSize(stepSize as integer)
+    index = m.lyricSize + stepSize
+    if index < 0 or index >= lyricSizes().Count() then return
+    m.lyricSize = index
+    m.sessionRegistry.Write("lyricsSize", index.ToStr())
+    m.sessionRegistry.Flush()
+    layoutLyrics()
+    if m.lyricsTimed and m.activeLyric >= 0
+        m.lyricOffset = m.activeLyric - lyricLeadRows()
+    end if
+    m.lyricOffset = boundedLyricOffset(m.lyricOffset, m.lyrics.Count(), m.lyricLabels.Count())
+    paintLyrics()
+end sub
+
+sub paintLyricsTitle()
+    m.lyricsTitle.text = "Lyrics"
+    if m.lyricsFocused then m.lyricsTitle.text = "Lyrics  ·  Text size: " + lyricSizes()[m.lyricSize].name
 end sub
 
 sub clearLyrics()
@@ -22,6 +100,7 @@ sub clearLyrics()
     m.lyricsTimed = false
     m.lyricOffset = 0
     m.activeLyric = -1
+    paintLyricsTitle()
 end sub
 
 sub loadLyrics(data as dynamic)
@@ -57,7 +136,7 @@ sub lyricPositionChanged()
     if active = m.activeLyric then return
     m.activeLyric = active
     if m.lyricsFocused then return
-    m.lyricOffset = boundedLyricOffset(active - 2, m.lyrics.Count(), m.lyricLabels.Count())
+    m.lyricOffset = boundedLyricOffset(active - lyricLeadRows(), m.lyrics.Count(), m.lyricLabels.Count())
     paintLyrics()
 end sub
 
@@ -86,24 +165,28 @@ sub paintLyrics()
         label.text = ""
         if lineIndex < m.lyrics.Count() then label.text = m.lyrics[lineIndex].text
         label.color = "0xF6EEF7FF"
-        label.font = m.context.font
+        label.font = m.lyricFont
         if m.lyricsTimed
             label.color = "0xC6B6CAFF"
             if lineIndex = m.activeLyric
                 label.color = "0xF6EEF7FF"
-                label.font = m.lyricsTitle.font
+                label.font = m.lyricActiveFont
             end if
         end if
     end for
     paintLyricScrollbar()
+    paintLyricsTitle()
 end sub
 
+' Right focuses the lyrics. There, Up / Down scroll and Rewind / Fast Forward
+' change the text size; Left returns to the playback controls.
 function handleLyricsKey(key as string) as boolean
-    if not m.nowPlaying or not m.lyricsPanel.visible or not m.lyricsScrollbar.visible then return false
+    if not m.nowPlaying or not m.lyricsPanel.visible then return false
     if key = "right" and not m.lyricsFocused
         m.lyricsFocused = true
         m.lyricsPanel.SetFocus(true)
         paintLyricScrollbar()
+        paintLyricsTitle()
         updateHelp()
         return true
     end if
@@ -111,7 +194,7 @@ function handleLyricsKey(key as string) as boolean
     if key = "left"
         m.lyricsFocused = false
         m.player.SetFocus(true)
-        if m.lyricsTimed then m.lyricOffset = boundedLyricOffset(m.activeLyric - 2, m.lyrics.Count(), m.lyricLabels.Count())
+        if m.lyricsTimed then m.lyricOffset = boundedLyricOffset(m.activeLyric - lyricLeadRows(), m.lyrics.Count(), m.lyricLabels.Count())
         paintLyrics()
         updateHelp()
         return true
@@ -120,6 +203,11 @@ function handleLyricsKey(key as string) as boolean
         if key = "up" then stepSize = -1
         m.lyricOffset = boundedLyricOffset(m.lyricOffset + stepSize, m.lyrics.Count(), m.lyricLabels.Count())
         paintLyrics()
+        return true
+    else if key = "rewind" or key = "fastforward"
+        stepSize = 1
+        if key = "rewind" then stepSize = -1
+        changeLyricSize(stepSize)
         return true
     end if
     return false

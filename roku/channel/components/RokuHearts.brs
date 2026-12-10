@@ -11,8 +11,22 @@ sub initHearts()
     m.heartQueue = []
     m.heartSendTask = invalid
     m.heartLoadTask = invalid
-    m.heartDeviceId = "roku-" + CreateObject("roDeviceInfo").GetChannelClientId()
+    m.heartDeviceId = "roku-" + heartDeviceSuffix()
 end sub
+
+' GetChannelClientId can be empty on a sideloaded channel, which made every
+' heart fail as "Invalid heart". Fall back to a random id kept on this Roku.
+function heartDeviceSuffix() as string
+    info = CreateObject("roDeviceInfo")
+    id = info.GetChannelClientId()
+    if id <> invalid and Len(id) >= 8 then return id
+    id = m.sessionRegistry.Read("heartDeviceId")
+    if Len(id) >= 8 then return id
+    id = info.GetRandomUUID()
+    m.sessionRegistry.Write("heartDeviceId", id)
+    m.sessionRegistry.Flush()
+    return id
+end function
 
 sub clearHearts()
     if m.heartSendTask <> invalid then m.heartSendTask.UnobserveField("result")

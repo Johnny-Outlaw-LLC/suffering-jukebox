@@ -81,6 +81,17 @@ test('Roku writes breaks only for the authenticated account and for accessible c
     assert.ok(Date.parse(p_until) <= Date.now() + duration);
     assert.deepEqual(await response.json(), { ok: true, until: Math.ceil(Date.parse(p_until) / 1000) });
   }
+
+  // Never play again: no end date, reported as until 0 (the GET convention for forever).
+  assert.equal((await breaks.POST(request('song', 'forever'))).status, 400);
+  for (const scope of ['song', 'album', 'artist']) {
+    const response = await breaks.POST(request(scope, 'never'));
+    assert.equal(response.status, 200);
+    assert.deepEqual(writes.at(-1), {
+      p_user_id: 'listener', p_user_email: 'listener@example.test', p_track_id: trackId, p_scope: scope, p_until: null,
+    });
+    assert.deepEqual(await response.json(), { ok: true, until: 0 });
+  }
   assert.deepEqual(await (await breaks.GET({})).json(), { ok: true, breaks: { [trackId]: 0 } });
 });
 

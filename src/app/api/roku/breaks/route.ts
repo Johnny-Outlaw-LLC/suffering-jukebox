@@ -33,7 +33,9 @@ export async function POST(req: NextRequest) {
     const trackId = typeof body?.trackId === "string" ? body.trackId : "";
     const scope = body?.scope;
     const days = body?.days;
-    if (!isUuid(trackId) || (scope !== "song" && scope !== "album" && scope !== "artist") || !durations.has(days)) {
+    // days "never" is Never play again: a block with no end date.
+    const forever = days === "never";
+    if (!isUuid(trackId) || (scope !== "song" && scope !== "album" && scope !== "artist") || (!forever && !durations.has(days))) {
       return reply({ ok: false, error: "Choose a song, album, or artist and a break duration." }, 400);
     }
 
@@ -44,14 +46,15 @@ export async function POST(req: NextRequest) {
     if (!account.email) return reply({ ok: false, error: "Sign in to set a playback break." }, 401);
     if (!path) return reply({ ok: false, error: "This track is unavailable in your library." }, 404);
 
-    const until = new Date(Date.now() + days * 86_400_000);
+    const until = forever ? null : new Date(Date.now() + days * 86_400_000);
     const { data, error } = await sb.schema(JUKEBOX_SCHEMA).rpc("set_roku_playback_break", {
       p_user_id: userId, p_user_email: account.email, p_track_id: trackId,
-      p_scope: scope, p_until: until.toISOString(),
+      p_scope: scope, p_until: until ? until.toISOString() : null,
     });
     if (error) throw error;
     if (!data) return reply({ ok: false, error: "This upload has no matching catalog entry." }, 404);
-    return reply({ ok: true, until: Math.ceil(until.getTime() / 1000) });
+    // 0 means forever, the same convention GET uses.
+    return reply({ ok: true, until: until ? Math.ceil(until.getTime() / 1000) : 0 });
   } catch (error) {
     console.error("[roku:breaks]", error);
     return reply({ ok: false, error: "Could not save that playback break." }, 500);
