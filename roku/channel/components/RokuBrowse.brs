@@ -206,13 +206,20 @@ sub savePlaylistMode(mode as string)
     m.sessionRegistry.Flush()
 end sub
 
+function queueStartRows() as object
+    return [
+        { title: "Shuffle All", action: "shuffle", trackIndex: 0 }
+        { title: "Play All", action: "play", trackIndex: 0 }
+    ]
+end function
+
 sub showPlaylist(playlist as object)
     m.page = "playlist"
     m.browseTracks = playlist.tracks
     count = m.browseTracks.Count()
     context = songCount(count)
     rows = []
-    if count > 0 then rows.Push({ title: "Play all", trackIndex: 0 })
+    if count > 0 then rows.Append(queueStartRows())
     for index = 0 to count - 1
         track = m.browseTracks[index]
         rows.Push({ title: track.title + "  ·  " + track.artist, trackIndex: index })
@@ -414,7 +421,7 @@ sub selectNavigationTab(event as object)
     else if action = "search"
         askSearch()
     else if action = "shuffle"
-        startQueue(shuffledTracks(), 0)
+        startQueue(m.tracks, 0, true, false)
     else if action = "account"
         showCloudAccount(m.libraryName)
     else if action = "nowPlaying"

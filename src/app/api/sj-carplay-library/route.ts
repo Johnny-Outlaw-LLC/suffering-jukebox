@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createSjServiceClient, JUKEBOX_SCHEMA } from "@/lib/sj-admin-auth";
 import { carKeyAccount, carKeyUser, carplayLibrary } from "@/lib/carplay-library";
+import { rokuPlaybackBreaks } from "@/lib/roku-breaks";
 
 export const dynamic = "force-dynamic";
 
@@ -30,17 +31,20 @@ export async function GET(req: NextRequest) {
     const sb = createSjServiceClient();
     const userId = await carKeyUser(sb, req);
     const forRoku = req.nextUrl.searchParams.get("device") === "roku";
-    const [tracks, account, favorites] = await Promise.all([
+    const [tracks, account, favorites, breaks] = await Promise.all([
       carplayLibrary(sb, userId, req.nextUrl.origin, forRoku),
       userId ? carKeyAccount(sb, userId).catch(() => null) : null,
       forRoku && userId ? rokuFavoriteTracks(sb, userId).catch(error => {
         console.error("[roku:library-favorites]", error);
         return null;
       }) : null,
+      forRoku && userId ? rokuPlaybackBreaks(sb, userId) : null,
     ]);
     return NextResponse.json(
       { ok: true, signedIn: Boolean(userId), account,
-        tracks: favorites ? tracks.map(track => ({ ...track, favorite: favorites.has(track.id) })) : tracks },
+        tracks: favorites ? tracks.map(track => ({ ...track, favorite: favorites.has(track.id) })) : tracks,
+        ...(breaks ? { breaks: Object.fromEntries(tracks.filter(track => breaks.has(track.id))
+          .map(track => [track.id, breaks.get(track.id)])) } : {}) },
       { headers: { "Cache-Control": "private, no-store, max-age=0" } },
     );
   } catch (error) {

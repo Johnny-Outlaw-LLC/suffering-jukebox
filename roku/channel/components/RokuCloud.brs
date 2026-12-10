@@ -81,6 +81,10 @@ end sub
 
 sub clearCloudAccount()
     stopMedia()
+    if m.breakTask <> invalid then m.breakTask.UnobserveField("result")
+    m.breakTask = invalid
+    cancelBreakRefresh()
+    m.breakRefreshTimer.control = "stop"
     m.libraryReady = false
     saveCloudSession("")
     m.signInEmail = ""
@@ -93,6 +97,7 @@ sub clearCloudAccount()
     m.browser.visible = true
     m.albums = []
     m.tracksById = {}
+    m.playbackBreaks = {}
     m.playlists = []
     m.browseTracks = []
     m.searchQuery = ""
@@ -108,6 +113,9 @@ end sub
 sub showCloudLibrary(data as object)
     m.tracks = []
     m.tracksById = {}
+    m.playbackBreaks = {}
+    if type(data.breaks) = "roAssociativeArray" then m.playbackBreaks = data.breaks
+    m.breakRefreshTimer.control = "start"
     m.libraryName = "Your music library"
     if data.account <> invalid and data.account.name <> invalid and data.account.name <> ""
         m.libraryName = data.account.name + "’s music library"
@@ -123,7 +131,8 @@ sub showCloudLibrary(data as object)
             sortKey = LCase(track.artist) + Chr(1) + track.artist + Chr(1) + LCase(album) + Chr(1) + album
             sortKey = sortKey + Chr(1) + disc + number + LCase(track.title)
             m.tracks.Push({ id: track.id, title: track.title, artist: track.artist, album: album, art: track["artworkUrl"],
-                sortKey: sortKey, favorite: track.favorite = true, addedAt: track.addedAt })
+                sortKey: sortKey, favorite: track.favorite = true, addedAt: track.addedAt,
+                albumId: track.albumId, artistId: track.artistId })
         end if
     end for
     m.tracks.SortBy("sortKey")
@@ -135,10 +144,13 @@ sub showCloudLibrary(data as object)
     showHome(0)
 end sub
 
-sub resolveCloudStream(track as object)
+sub resolveCloudStream(track as object, stepSize as integer, manual as boolean)
+    m.streamStep = stepSize
+    m.streamManual = manual
     m.streamTask = CreateObject("roSGNode", "CatalogTask")
     m.streamTask.serverUrl = m.top.serverUrl
     m.streamTask.path = "/api/sj-carplay-stream?track_id=" + track.id + "&lyrics=1&device=roku"
+    if manual then m.streamTask.path = m.streamTask.path + "&manual=1"
     m.streamTask.accessKey = m.top.accessKey
     m.streamTask.ObserveField("result", "streamResolved")
     m.streamTask.control = "run"
@@ -150,6 +162,23 @@ sub streamResolved(event as object)
     result = m.streamTask.result
     data = result.data
     m.streamTask = invalid
+    if result.code = 409 and data <> invalid and data.blocked = true
+        m.playbackBreaks[m.queue[m.current].id] = data.until
+        if m.streamManual
+            m.playback.text = "Song is blocked"
+        else if m.streamStep = -1
+            previous = playableQueueIndex(m.queue, m.current - 1, -1, false)
+            if previous >= 0
+                playTrack(previous, -1, false)
+            else
+                m.playback.text = "No earlier song available"
+            end if
+        else
+            finishTrack()
+        end if
+        updateUpNext()
+        return
+    end if
     if result.code <> 200 or data = invalid or data.url = invalid
         m.playback.text = "Couldn’t stream this track"
         return

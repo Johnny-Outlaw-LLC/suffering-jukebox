@@ -107,7 +107,10 @@ sub showArtist(focusIndex as integer)
         showArtistTracks(focusIndex)
         return
     end if
-    albums = [{ title: "Play all", action: "playArtist", artist: m.artist }]
+    albums = [
+        { title: "Shuffle All", action: "shuffleArtist" }
+        { title: "Play All", action: "playArtist" }
+    ]
     for each album in m.albums
         if album.artist = m.artist then albums.Push(album)
     end for
@@ -189,7 +192,7 @@ sub selectRow()
             cloudRequest("signout", "/api/sj-carplay-key", "DELETE", invalid)
         end if
     else if m.page = "artist" and m.artistMode = "tracks"
-        startQueue(m.browseTracks, row.trackIndex)
+        startQueue(m.browseTracks, row.trackIndex, row.action = "shuffle", row.action = invalid)
     else if m.page = "artist" or m.page = "albums"
         chooseAlbum(index)
     else if m.page = "albumView"
@@ -197,7 +200,7 @@ sub selectRow()
     else if m.page = "artistSort"
         selectBrowseSort("artist", row.action)
     else if m.page = "album"
-        startQueue(m.albumTracks, index)
+        startQueue(m.albumTracks, index, false, true)
     else if m.page = "playlists"
         choosePlaylist(index)
     else if m.page = "playlistView"
@@ -214,19 +217,12 @@ sub selectRow()
         if row.action = "search"
             askSearch()
         else
-            startQueue(m.browseTracks, row.trackIndex)
+            startQueue(m.browseTracks, row.trackIndex, row.action = "shuffle", row.action = invalid)
         end if
     else if m.page = "playlistsRetry"
         loadPlaylists()
     end if
 end sub
-
-function shuffledTracks() as object
-    result = []
-    result.Append(m.tracks)
-    shuffleItems(result)
-    return result
-end function
 
 sub shuffleItems(items as object)
     for index = items.Count() - 1 to 1 step -1
@@ -237,23 +233,38 @@ sub shuffleItems(items as object)
     end for
 end sub
 
-sub startQueue(tracks as object, index as integer)
-    m.queueSource = tracks
-    m.queue = []
-    m.queue.Append(tracks)
-    m.queuePositions = []
+sub startQueue(tracks as object, index as integer, shuffled as boolean, manual as boolean)
+    positions = []
     for position = 0 to tracks.Count() - 1
-        m.queuePositions.Push(position)
+        positions.Push(position)
     end for
-    m.shufflePlayback = false
-    playTrack(index)
+    if shuffled then shuffleItems(positions)
+    queue = []
+    for each position in positions
+        queue.Push(tracks[position])
+    end for
+    if playableQueueIndex(queue, index, 1, manual) < 0
+        if manual
+            showPlaybackNotice("Song is blocked", "Change the break in Suffering Jukebox to play this song.")
+        else
+            showPlaybackNotice("No songs available", "The songs in this queue are on a break.")
+        end if
+        return
+    end if
+    m.queueSource = tracks
+    m.queuePositions = positions
+    m.queue = queue
+    m.shufflePlayback = shuffled
+    playTrack(index, 1, manual)
 end sub
 
-sub playTrack(index as integer)
-    if index < 0 or index >= m.queue.Count() then return
+sub playTrack(index as integer, stepSize as integer, manual as boolean)
+    index = playableQueueIndex(m.queue, index, stepSize, manual)
+    if index < 0 then return
     stopMedia()
     firstPlayback = m.current < 0
     m.current = index
+    m.currentManual = manual
     if firstPlayback and m.libraryReady then buildLibraryNavigation()
     track = m.queue[index]
     clearLyrics()
@@ -267,7 +278,7 @@ sub playTrack(index as integer)
     m.playback.text = "Loading…"
     showNowPlaying()
     if m.top.cloud
-        resolveCloudStream(track)
+        resolveCloudStream(track, stepSize, manual)
     else
         playUrl(track.title, m.top.serverUrl + track.path, track.format)
     end if
@@ -310,10 +321,12 @@ sub stopMedia()
 end sub
 
 sub finishTrack()
-    if m.current + 1 < m.queue.Count()
-        playTrack(m.current + 1)
+    nextIndex = playableQueueIndex(m.queue, m.current + 1, 1, false)
+    if nextIndex >= 0
+        playTrack(nextIndex, 1, false)
     else
         stopMedia()
+        m.currentManual = false
         m.playback.text = "Queue finished"
         updateUpNext()
     end if
@@ -365,26 +378,17 @@ sub updateHelp()
             m.playerHelp.text = m.playerHelp.text + "     ·     Right  Read lyrics"
         end if
     end if
-    if m.skipNext.visible and not m.lyricsFocused then m.playerHelp.text = m.playerHelp.text + "    ·    Down  Skip Up Next"
-    m.playerHelp.text = m.playerHelp.text + "    ·    *  Settings"
+    if m.skipNext.HasFocus() or m.playbackSettings.HasFocus()
+        m.playerHelp.text = "Left / Right  Playback controls    ·    OK  Select    ·    Up  Now Playing"
+    else if not m.lyricsFocused
+        m.playerHelp.text = m.playerHelp.text + "    ·    Down  Playback controls"
+    end if
 end sub
 
 function onKeyEvent(key as string, pressed as boolean) as boolean
     if not pressed then return false
-    if key = "options" and m.nowPlaying
-        showPlaybackSettings()
-        return true
-    end if
+    if handlePlaybackControlKey(key) then return true
     if handleLyricsKey(key) then return true
-    if m.nowPlaying and m.skipNext.visible
-        if key = "down"
-            m.skipNext.SetFocus(true)
-            return true
-        else if key = "up" and m.skipNext.HasFocus()
-            m.player.SetFocus(true)
-            return true
-        end if
-    end if
     if not m.nowPlaying and m.libraryNav.visible and handleLibraryNavigation(key) then return true
     if key = "back"
         if m.videoActive
@@ -435,20 +439,20 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
         showNowPlaying()
         return true
     end if
-    if key = "play" or (key = "OK" and m.nowPlaying and not m.lyricsFocused and not m.skipNext.HasFocus())
+    if key = "play" or (key = "OK" and m.nowPlaying and not m.lyricsFocused and not m.skipNext.HasFocus() and not m.playbackSettings.HasFocus())
         if m.audio.state = "playing"
             m.audio.control = "pause"
         else if m.audio.state = "paused"
             m.audio.control = "resume"
         else if m.audio.state <> "buffering"
-            playTrack(m.current)
+            playTrack(m.current, 1, m.currentManual)
         end if
         return true
     else if key = "rewind"
-        playTrack(m.current - 1)
+        playTrack(m.current - 1, -1, false)
         return true
     else if key = "fastforward"
-        playTrack(m.current + 1)
+        playTrack(m.current + 1, 1, false)
         return true
     end if
     return false

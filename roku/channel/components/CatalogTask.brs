@@ -7,6 +7,7 @@ sub fetchCatalog()
     transfer = CreateObject("roUrlTransfer")
     transfer.SetMessagePort(port)
     transfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
+    transfer.RetainBodyOnError(true)
     transfer.SetUrl(m.top.serverUrl + m.top.path)
     if m.top.accessKey <> "" then transfer.AddHeader("Authorization", "Bearer " + m.top.accessKey)
     if m.top.method = "POST"

@@ -5,6 +5,7 @@ import { createSjServiceClient } from "@/lib/sj-admin-auth";
 import { CARPLAY_URL_SECONDS, carKeyUser, carplayStoragePath, rokuAudioFormat } from "@/lib/carplay-library";
 import { loadTrackLyrics } from "@/lib/jukebox-db";
 import { LRC_MAX_LINES, parseLrcLines } from "@/lib/lrc";
+import { rokuTrackBreak } from "@/lib/roku-breaks";
 
 export const dynamic = "force-dynamic";
 
@@ -54,8 +55,14 @@ export async function GET(req: NextRequest) {
     const sb = createSjServiceClient();
     const userId = await carKeyUser(sb, req);
     const forRoku = req.nextUrl.searchParams.get("device") === "roku";
-    const path = await carplayStoragePath(sb, trackId, userId, forRoku);
+    const [path, until] = await Promise.all([
+      carplayStoragePath(sb, trackId, userId, forRoku),
+      forRoku && userId ? rokuTrackBreak(sb, userId, trackId) : null,
+    ]);
     if (!path) return noStore({ ok: false, error: "Not available in CarPlay." }, 404);
+    if (until !== null && (until === 0 || req.nextUrl.searchParams.get("manual") !== "1")) {
+      return noStore({ ok: false, blocked: true, until }, 409);
+    }
     const wantsLyrics = !!userId && req.nextUrl.searchParams.get("lyrics") === "1";
     const [url, lyrics] = await Promise.all([
       createB2DownloadUrl(path, CARPLAY_URL_SECONDS),

@@ -26,6 +26,8 @@ export type CarplayTrack = {
   source: CarplaySource;
   shared: boolean;
   addedAt?: string | null;
+  albumId?: string | null;
+  artistId?: string | null;
   disc: number | null;
   track: number | null;
 };
@@ -95,7 +97,7 @@ async function inChunks<T>(ids: string[], fetch: (part: string[]) => Promise<T[]
 
 /// Track ids -> car rows. Tracks the catalogue no longer holds are dropped.
 async function describe(sb: SupabaseClient, sourceById: Map<string, CarplaySource>,
-  durationById: Map<string, number | null>, sharedIds: Set<string>, origin: string): Promise<CarplayTrack[]> {
+  durationById: Map<string, number | null>, sharedIds: Set<string>, origin: string, forRoku: boolean): Promise<CarplayTrack[]> {
   const ids = [...sourceById.keys()];
   if (!ids.length) return [];
   const tracks = await inChunks(ids, async (part) => {
@@ -136,6 +138,7 @@ async function describe(sb: SupabaseClient, sourceById: Map<string, CarplaySourc
       durationSeconds: fileSeconds || (t.duration_ms ? Math.round(t.duration_ms / 1000) : null),
       source: sourceById.get(t.id)!,
       shared: sharedIds.has(t.id),
+      ...(forRoku ? { albumId: album?.id ?? null, artistId: album?.artist_id ?? null } : {}),
       disc: t.disc_number ?? null,
       track: t.track_number ?? null,
     };
@@ -183,7 +186,7 @@ export async function carplayLibrary(
       }
     }
   }
-  const catalog = await describe(sb, sourceById, durationById, sharedIds, origin);
+  const catalog = await describe(sb, sourceById, durationById, sharedIds, origin, forRoku);
   const described = new Set(catalog.map((track) => track.id));
   const unmatched = [...uploadedAt].filter(([id]) => !described.has(id))
     .sort(([leftId, leftDate], [rightId, rightDate]) => leftDate.localeCompare(rightDate) || leftId.localeCompare(rightId));

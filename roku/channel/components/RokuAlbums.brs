@@ -77,7 +77,7 @@ end function
 sub showArtistTracks(focusIndex as integer)
     m.browseTracks = tracksForArtist(m.tracks, m.artist)
     rows = []
-    if m.browseTracks.Count() > 0 then rows.Push({ title: "Play all", trackIndex: 0 })
+    if m.browseTracks.Count() > 0 then rows.Append(queueStartRows())
     for index = 0 to m.browseTracks.Count() - 1
         track = m.browseTracks[index]
         label = track.title
@@ -98,7 +98,7 @@ sub showAlbumCollection(title as string, albums as object, focusIndex as integer
         rows = []
         for each album in albums
             label = album.title
-            if album.action <> "playArtist" then label = label + "  ·  " + album.artist + "  ·  " + songCount(album.count)
+            if album.action = invalid then label = label + "  ·  " + album.artist + "  ·  " + songCount(album.count)
             rows.Push({ title: label })
         end for
         showMenu(title, context, rows, focusIndex)
@@ -121,7 +121,9 @@ function artistAlbumCards(albums as object) as object
     if covers.Count() = 0 then covers = ["pkg:/images/shuffle.png"]
     cards = []
     for each album in albums
-        if album.action = "playArtist"
+        if album.action = "shuffleArtist"
+            cards.Push({ title: album.title, subtitle: "", covers: ["pkg:/images/shuffle.png"] })
+        else if album.action = "playArtist"
             cards.Push({ title: album.title, subtitle: "", covers: covers })
         else
             cards.Push({ title: album.title, subtitle: songCount(album.count), covers: [libraryArt(album.art)] })
@@ -162,8 +164,8 @@ end sub
 sub chooseAlbum(index as integer)
     if index < 0 or index >= m.albumRows.Count() then return
     selected = m.albumRows[index]
-    if selected.action = "playArtist"
-        startQueue(tracksForArtist(m.tracks, m.artist), 0)
+    if selected.action = "playArtist" or selected.action = "shuffleArtist"
+        startQueue(tracksForArtist(m.tracks, m.artist), 0, selected.action = "shuffleArtist", false)
     else
         m.albumReturn = m.page
         m.albumIndex = index
