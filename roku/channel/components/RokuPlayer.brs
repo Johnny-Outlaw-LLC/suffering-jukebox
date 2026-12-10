@@ -8,6 +8,9 @@ sub initPlayer()
     m.progress = m.top.FindNode("progress")
     m.elapsed = m.top.FindNode("elapsed")
     m.duration = m.top.FindNode("duration")
+    m.nextTitle = m.top.FindNode("nextTitle")
+    m.skipNext = m.top.FindNode("skipNext")
+    m.skipNext.ObserveField("buttonSelected", "skipUpNext")
     m.nowPlaying = false
     m.audio.ObserveField("position", "trackPositionChanged")
 end sub
@@ -21,8 +24,10 @@ function libraryArt(art as dynamic) as string
 end function
 
 sub focusBrowser()
-    if m.albumGrid.visible
-        m.albumGrid.SetFocus(true)
+    if m.coverGrid.visible
+        m.coverGrid.SetFocus(true)
+    else if m.playlistGrid.visible
+        m.playlistGrid.SetFocus(true)
     else if m.rows.Count() > 0
         m.menu.SetFocus(true)
     else
@@ -45,6 +50,7 @@ sub closeNowPlaying()
     m.lyricsFocused = false
     m.player.visible = false
     m.browser.visible = true
+    if m.homeNav.visible and m.homeActions.Peek().action <> "nowPlaying" then buildHomeShortcuts()
     updateDock()
     focusBrowser()
     updateHelp()
@@ -53,7 +59,26 @@ end sub
 sub updateDock()
     m.dock.visible = m.current >= 0
     m.dockHint.text = "Right  Now playing"
-    if m.albumGrid.visible then m.dockHint.text = "*  Now playing"
+    if m.coverGrid.visible or m.playlistGrid.visible then m.dockHint.text = "*  Now Playing"
+end sub
+
+sub updateUpNext()
+    nextIndex = m.current + 1
+    hasNext = m.current >= 0 and nextIndex < m.queue.Count()
+    if not hasNext and m.skipNext.HasFocus() then m.player.SetFocus(true)
+    m.skipNext.visible = hasNext
+    m.nextTitle.text = "End of queue"
+    if hasNext
+        track = m.queue[nextIndex]
+        m.nextTitle.text = track.title + "  ·  " + track.artist
+    end if
+end sub
+
+sub skipUpNext()
+    if not m.nowPlaying or m.current < 0 or m.current + 1 >= m.queue.Count() then return
+    m.queue.Delete(m.current + 1)
+    updateUpNext()
+    updateHelp()
 end sub
 
 sub resetPlaybackProgress()

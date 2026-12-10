@@ -1,5 +1,6 @@
 sub init()
     m.menu = m.top.FindNode("menu")
+    m.homeNav = m.top.FindNode("homeNav")
     m.heading = m.top.FindNode("heading")
     m.context = m.top.FindNode("context")
     m.help = m.top.FindNode("help")
@@ -16,14 +17,18 @@ sub init()
     m.current = -1
     m.rows = []
     m.page = "loading"
+    m.homeArtistIndex = 0
+    m.homeActionIndex = 0
     m.videoActive = false
     m.signInEmail = ""
     m.signInDigits = 4
     m.sessionRegistry = CreateObject("roRegistrySection", "SufferingJukebox")
     initAlbums()
+    initPlaylistViews()
     initPlayer()
     initLyrics()
     m.menu.ObserveField("itemSelected", "selectRow")
+    m.homeNav.ObserveField("buttonSelected", "selectHomeShortcut")
     m.audio.ObserveField("state", "audioStateChanged")
     m.video.ObserveField("state", "videoStateChanged")
     m.top.SetFocus(true)
@@ -41,6 +46,7 @@ sub loadLibrary()
     m.context.text = "Connecting…"
     m.help.text = ""
     m.menu.visible = false
+    m.homeNav.visible = false
     if m.top.cloud
         cloudRequest("catalog", "/api/sj-carplay-library?device=roku", "GET", invalid)
         return
@@ -65,12 +71,10 @@ sub catalogLoaded()
     end if
 
     m.tracks = []
-    m.artists = []
     for each track in catalog.tracks
         if isPlayableTrack(track)
             if track.album = invalid then track.album = ""
             m.tracks.Push(track)
-            if m.artists.Count() = 0 or m.artists.Peek() <> track.artist then m.artists.Push(track.artist)
         end if
     end for
     rebuildAlbumIndex()
@@ -93,21 +97,6 @@ end function
 sub showRetry(message as string)
     m.page = "retry"
     showMenu("Music library", message, [{ title: "Try again" }], 0)
-end sub
-
-sub showHome(focusIndex as integer)
-    m.page = "home"
-    rows = []
-    if m.tracks.Count() > 0 then rows.Push({ title: "Shuffle all", action: "shuffle" })
-    if m.top.cloud then rows.Push({ title: "Playlists", action: "playlists" })
-    rows.Push({ title: "Search", action: "search" })
-    if m.albums.Count() > 0 then rows.Push({ title: "Albums", action: "albums" })
-    for each artist in m.artists
-        rows.Push({ title: artist, artist: artist })
-    end for
-    context = "Choose an artist"
-    if m.top.cloud then context = m.libraryName
-    showMenu("Music library", context, rows, focusIndex)
 end sub
 
 sub showArtist(focusIndex as integer)
@@ -134,9 +123,11 @@ end sub
 
 sub showMenu(title as string, context as string, rows as object, focusIndex as integer)
     m.loadingScreen.visible = false
-    m.albumGrid.visible = false
+    m.coverGrid.visible = false
+    m.playlistGrid.visible = false
+    m.homeNav.visible = false
     m.menu.itemSize = [1096, 66]
-    if (m.page = "albums" or m.page = "artist") and m.albumMode = "details" then m.menu.itemSize = [1700, 66]
+    if m.page = "albums" or m.page = "artist" or m.page = "playlists" then m.menu.itemSize = [1700, 66]
     m.heading.text = title
     m.context.text = context
     m.rows = rows
@@ -177,22 +168,7 @@ sub selectRow()
             cloudRequest("signout", "/api/sj-carplay-key", "DELETE", invalid)
         end if
     else if m.page = "home"
-        if row.action = "shuffle"
-            startQueue(shuffledTracks(), 0)
-        else if row.action = "playlists"
-            m.browseHomeIndex = index
-            loadPlaylists()
-        else if row.action = "search"
-            m.browseHomeIndex = index
-            askSearch()
-        else if row.action = "albums"
-            m.browseHomeIndex = index
-            showAlbums(0)
-        else
-            m.artist = row.artist
-            m.artistIndex = index
-            showArtist(0)
-        end if
+        runHomeShortcut(index)
     else if m.page = "artist" or m.page = "albums"
         chooseAlbum(index)
     else if m.page = "albumView"
@@ -206,8 +182,15 @@ sub selectRow()
     else if m.page = "album"
         startQueue(m.albumTracks, index)
     else if m.page = "playlists"
-        m.playlistIndex = index
-        showPlaylist(m.playlists[index])
+        choosePlaylist(index)
+    else if m.page = "playlistView"
+        if row.action = "nowPlaying"
+            showPlaylists(m.playlistIndex)
+            showNowPlaying()
+        else
+            savePlaylistMode(row.action)
+            showPlaylists(m.playlistIndex)
+        end if
     else if m.page = "playlist" or m.page = "search"
         if row.action = "search"
             askSearch()
@@ -232,7 +215,8 @@ function shuffledTracks() as object
 end function
 
 sub startQueue(tracks as object, index as integer)
-    m.queue = tracks
+    m.queue = []
+    m.queue.Append(tracks)
     playTrack(index)
 end sub
 
@@ -248,6 +232,7 @@ sub playTrack(index as integer)
     m.art.uri = libraryArt(track.art)
     m.dockArt.uri = m.art.uri
     m.dockTitle.text = track.title + "  ·  " + track.artist
+    updateUpNext()
     resetPlaybackProgress()
     m.playback.text = "Loading…"
     showNowPlaying()
@@ -300,6 +285,7 @@ sub finishTrack()
     else
         stopMedia()
         m.playback.text = "Queue finished"
+        updateUpNext()
     end if
 end sub
 
@@ -340,9 +326,10 @@ sub updateHelp()
     else
         m.help.text = "OK  Select"
     end if
-    if m.top.cloud and m.page = "home" then m.help.text = m.help.text + "     ·     *  Account"
+    if m.page = "home" and m.homeNav.visible then m.help.text = m.help.text + "     ·     *  Library shortcuts"
     if m.page = "albums" or m.page = "artist" then m.help.text = m.help.text + "     ·     *  Album view"
-    m.playerHelp.text = "Back  Library     ·     OK / Play  Pause or resume     ·     Rewind / Fast Forward  Previous / Next"
+    if m.page = "playlists" and m.playlists.Count() > 0 then m.help.text = m.help.text + "     ·     *  Playlist view"
+    m.playerHelp.text = "Back  Library    ·    OK / Play  Pause    ·    Rewind / Fast Forward  Previous / Next"
     if m.lyricsPanel.visible and not m.lyricsTimed and m.nowPlaying
         if m.lyricsFocused
             m.playerHelp.text = "Up / Down  Scroll lyrics     ·     Left  Playback controls     ·     Back  Library"
@@ -350,11 +337,22 @@ sub updateHelp()
             m.playerHelp.text = m.playerHelp.text + "     ·     Right  Read lyrics"
         end if
     end if
+    if m.skipNext.visible and not m.lyricsFocused then m.playerHelp.text = m.playerHelp.text + "    ·    Down  Skip Up Next"
 end sub
 
 function onKeyEvent(key as string, pressed as boolean) as boolean
     if not pressed then return false
     if handleLyricsKey(key) then return true
+    if m.nowPlaying and m.skipNext.visible
+        if key = "down"
+            m.skipNext.SetFocus(true)
+            return true
+        else if key = "up" and m.skipNext.HasFocus()
+            m.player.SetFocus(true)
+            return true
+        end if
+    end if
+    if not m.nowPlaying and m.homeNav.visible and handleHomeNavigation(key) then return true
     if key = "back"
         if m.videoActive
             stopMedia()
@@ -364,17 +362,19 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
         else if m.page = "album"
             returnToAlbums()
         else if m.page = "artist"
-            showHome(m.artistIndex)
+            showHome(m.homeArtistIndex)
         else if m.page = "albums"
-            showHome(m.browseHomeIndex)
+            showHome(m.homeArtistIndex, true)
         else if m.page = "albumView"
             returnToAlbums()
         else if m.page = "account"
-            showHome(0)
+            showHome(m.homeArtistIndex, true)
         else if m.page = "playlist"
             showPlaylists(m.playlistIndex)
+        else if m.page = "playlistView"
+            showPlaylists(m.playlistIndex)
         else if m.page = "playlists" or m.page = "playlistsLoading" or m.page = "playlistsRetry" or m.page = "search"
-            showHome(m.browseHomeIndex)
+            showHome(m.homeArtistIndex, true)
         else
             return false
         end if
@@ -385,16 +385,18 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
         showAlbumViewOptions()
         return true
     end if
-    if key = "options" and not m.nowPlaying and m.top.cloud and m.page = "home"
-        showCloudAccount(m.libraryName)
-        return true
+    if key = "options" and not m.nowPlaying and m.page = "playlists"
+        if m.playlists.Count() > 0
+            showPlaylistViewOptions()
+            return true
+        end if
     end if
     if m.current < 0 or m.videoActive then return false
-    if key = "right" and not m.nowPlaying and not m.albumGrid.visible
+    if key = "right" and not m.nowPlaying and not m.coverGrid.visible and not m.playlistGrid.visible
         showNowPlaying()
         return true
     end if
-    if key = "play" or (key = "OK" and m.nowPlaying and not m.lyricsFocused)
+    if key = "play" or (key = "OK" and m.nowPlaying and not m.lyricsFocused and not m.skipNext.HasFocus())
         if m.audio.state = "playing"
             m.audio.control = "pause"
         else if m.audio.state = "paused"

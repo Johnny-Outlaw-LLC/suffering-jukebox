@@ -105,7 +105,6 @@ end sub
 
 sub showCloudLibrary(data as object)
     m.tracks = []
-    m.artists = []
     m.tracksById = {}
     m.libraryName = "Your music library"
     if data.account <> invalid and data.account.name <> invalid and data.account.name <> ""
@@ -127,9 +126,9 @@ sub showCloudLibrary(data as object)
     m.tracks.SortBy("sortKey")
     for each track in m.tracks
         m.tracksById[track.id] = track
-        if m.artists.Count() = 0 or m.artists.Peek() <> track.artist then m.artists.Push(track.artist)
     end for
     rebuildAlbumIndex()
+    m.homeActionIndex = 0
     if m.tracks.Count() = 0 then m.libraryName = "This account has no uploaded audio yet."
     showHome(0)
 end sub

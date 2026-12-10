@@ -1,6 +1,6 @@
 sub initAlbums()
-    m.albumGrid = m.top.FindNode("albumGrid")
-    m.albumGrid.ObserveField("itemSelected", "selectAlbumCover")
+    m.coverGrid = m.top.FindNode("coverGrid")
+    m.coverGrid.ObserveField("itemSelected", "selectCover")
     m.albumMode = m.sessionRegistry.Read("albumView")
     if m.albumMode <> "details" then m.albumMode = "art"
     m.albums = []
@@ -33,7 +33,25 @@ end function
 
 sub rebuildAlbumIndex()
     m.albums = albumIndex(m.tracks)
+    m.artists = artistIndex(m.albums)
 end sub
+
+function artistIndex(albums as object) as object
+    artists = []
+    byName = {}
+    byName.SetModeCaseSensitive()
+    for each album in albums
+        artist = byName[album.artist]
+        if artist = invalid
+            artist = { title: album.artist, art: album.art, count: 0 }
+            byName[album.artist] = artist
+            artists.Push(artist)
+        end if
+        artist.count = artist.count + album.count
+        if (artist.art = invalid or artist.art = "") and album.art <> invalid then artist.art = album.art
+    end for
+    return artists
+end function
 
 sub showAlbums(focusIndex as integer)
     m.page = "albums"
@@ -55,25 +73,44 @@ sub showAlbumCollection(title as string, albums as object, focusIndex as integer
         showMenu(title, context, rows, focusIndex)
     else
         showMenu(title, context, [], 0)
-        content = CreateObject("roSGNode", "ContentNode")
+        cards = []
         for each album in albums
-            item = content.CreateChild("ContentNode")
-            item.HDPosterUrl = libraryArt(album.art)
-            item.SDPosterUrl = item.HDPosterUrl
-            item.ShortDescriptionLine1 = album.title
-            item.ShortDescriptionLine2 = album.artist
-            if album.action <> "playArtist" and m.page = "artist" then item.ShortDescriptionLine2 = songCount(album.count)
+            subtitle = album.artist
+            if album.action <> "playArtist" and m.page = "artist" then subtitle = songCount(album.count)
+            cards.Push({ title: album.title, art: album.art, subtitle: subtitle })
         end for
-        m.albumGrid.content = content
-        m.albumGrid.jumpToItem = focusIndex
-        m.albumGrid.visible = true
-        m.albumGrid.SetFocus(true)
-        updateDock()
+        showCoverGrid(cards, focusIndex, 294)
     end if
 end sub
 
-sub selectAlbumCover()
-    if m.albumGrid.visible then chooseAlbum(m.albumGrid.itemSelected)
+sub showCoverGrid(cards as object, focusIndex as integer, y as integer)
+    content = CreateObject("roSGNode", "ContentNode")
+    for each card in cards
+        item = content.CreateChild("ContentNode")
+        item.HDPosterUrl = libraryArt(card.art)
+        item.SDPosterUrl = item.HDPosterUrl
+        item.ShortDescriptionLine1 = card.title
+        item.ShortDescriptionLine2 = card.subtitle
+    end for
+    m.coverGrid.translation = [88, y]
+    m.coverGrid.content = content
+    m.coverGrid.jumpToItem = focusIndex
+    m.coverGrid.visible = true
+    m.coverGrid.SetFocus(true)
+    updateDock()
+end sub
+
+sub selectCover()
+    if not m.coverGrid.visible then return
+    index = m.coverGrid.itemSelected
+    if m.page = "home"
+        if index < 0 or index >= m.artists.Count() then return
+        m.homeArtistIndex = index
+        m.artist = m.artists[index].title
+        showArtist(0)
+    else if m.page = "artist" or m.page = "albums"
+        chooseAlbum(index)
+    end if
 end sub
 
 sub chooseAlbum(index as integer)
@@ -97,8 +134,8 @@ end sub
 
 sub showAlbumViewOptions()
     m.albumReturn = m.page
-    if m.albumGrid.visible
-        m.albumIndex = m.albumGrid.itemFocused
+    if m.coverGrid.visible
+        m.albumIndex = m.coverGrid.itemFocused
     else
         m.albumIndex = m.menu.itemFocused
     end if
