@@ -2,15 +2,8 @@ sub init()
     m.ring = m.top.FindNode("focusRing")
     m.title = m.top.FindNode("title")
     m.subtitle = m.top.FindNode("subtitle")
-    tiles = m.top.FindNode("tiles")
+    m.tiles = m.top.FindNode("tiles")
     m.posters = []
-    for index = 0 to 8
-        poster = tiles.CreateChild("Poster")
-        poster.loadDisplayMode = "scaleToZoom"
-        poster.failedBitmapUri = "pkg:/images/library.jpg"
-        poster.visible = false
-        m.posters.Push(poster)
-    end for
 end sub
 
 sub renderCover()
@@ -28,7 +21,13 @@ sub renderCover()
     rows = count / columns
     columnWidth = 220 / columns
     rowHeight = 220 / rows
-    for index = 0 to 8
+    while m.posters.Count() < count
+        poster = m.tiles.CreateChild("Poster")
+        poster.loadDisplayMode = "scaleToZoom"
+        poster.failedBitmapUri = "pkg:/images/library.jpg"
+        m.posters.Push(poster)
+    end while
+    for index = 0 to m.posters.Count() - 1
         poster = m.posters[index]
         poster.visible = index < count
         if poster.visible

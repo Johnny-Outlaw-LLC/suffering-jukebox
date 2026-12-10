@@ -4,6 +4,8 @@ This local Roku channel browses music by artist and album. Pick a song to play t
 
 The library opens on the **Artists** cover grid. Press **Up** from the first row of a grid or list to reach the shared navigation bar. Use **Left** and **Right** to choose a section, **OK** to open it, and **Down** to return to browsing. Choose **Artists** in the bar to return from Playlists or Albums. In either album browser, press **Options** (the star button) to switch between **Album Art** and **Details**. Roku remembers your choice.
 
+On an artist page, press **Options** to switch between **Albums** and **All Tracks**. All Tracks lists the artist’s songs in album order. Choose a song to start there or choose **Play all** to start at the beginning. In Album Art view, the **Play all** tile combines the artist’s available album covers.
+
 Use **Search** to find a song, artist, or album. **Playlists** shows playable songs in their original order and hides lists with no playable songs. Press **Options** in Playlists to switch between **Covers**, which combines album art from the playable tracks, and **Details**.
 
 In **Now Playing**, press **Down** and select **Skip Up Next** to remove the next song from the current queue while the current song keeps playing. Timed lyrics follow the song. For untimed lyrics, press **Right**, scroll with **Up** and **Down**, then press **Left** to return to the playback controls. Press **Back** to browse while the song plays.

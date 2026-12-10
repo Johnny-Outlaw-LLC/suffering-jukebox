@@ -5,9 +5,9 @@ sub loadPlaylists()
     cloudRequest("playlists", "/api/roku/playlists", "GET", invalid)
 end sub
 
-sub initPlaylistViews()
-    m.playlistGrid = m.top.FindNode("playlistGrid")
-    m.playlistGrid.ObserveField("itemSelected", "selectPlaylistCover")
+sub initMosaicGrid()
+    m.mosaicGrid = m.top.FindNode("mosaicGrid")
+    m.mosaicGrid.ObserveField("itemSelected", "selectMosaicCover")
     m.playlistMode = m.sessionRegistry.Read("playlistView")
     if m.playlistMode <> "covers" then m.playlistMode = "details"
 end sub
@@ -39,18 +39,11 @@ sub showPlaylists(focusIndex as integer)
     end if
     if m.playlistMode = "covers"
         showMenu("Playlists", "Covers  ·  Use * to change view", [], 0)
-        content = CreateObject("roSGNode", "ContentNode")
+        cards = []
         for each playlist in m.playlists
-            item = content.CreateChild("ContentNode")
-            item.title = playlist.title
-            item.ShortDescriptionLine2 = songCount(playlist.tracks.Count())
-            item.AddFields({ covers: playlistCovers(playlist.tracks) })
+            cards.Push({ title: playlist.title, subtitle: songCount(playlist.tracks.Count()), covers: mosaicCovers(playlist.tracks) })
         end for
-        m.playlistGrid.content = content
-        m.playlistGrid.jumpToItem = focusIndex
-        m.playlistGrid.visible = true
-        m.playlistGrid.SetFocus(true)
-        updateDock()
+        showMosaicGrid(cards, focusIndex)
         return
     end if
     rows = []
@@ -63,19 +56,19 @@ sub showPlaylists(focusIndex as integer)
     showMenu("Playlists", "Details  ·  Use * to change view", rows, focusIndex)
 end sub
 
-function playlistCovers(tracks as object) as object
+function mosaicCovers(entries as object) as object
     covers = []
     seen = {}
     seen.SetModeCaseSensitive()
-    for each track in tracks
-        art = track.art
-        if art <> invalid and Left(art, 8) = "https://" and not seen.DoesExist(art)
+    for each entry in entries
+        art = libraryArtworkUrl(entry.art)
+        if art <> "" and not seen.DoesExist(art)
             covers.Push(art)
             seen[art] = true
             if covers.Count() = 9 then exit for
         end if
     end for
-    ' Match the web playlist's layout tiers in playlist order.
+    ' Match the web playlist's layout tiers while keeping the source order.
     for each tier in [9, 8, 6, 4, 2, 1, 0]
         if covers.Count() >= tier
             while covers.Count() > tier
@@ -87,8 +80,25 @@ function playlistCovers(tracks as object) as object
     return covers
 end function
 
-sub selectPlaylistCover()
-    if m.page = "playlists" and m.playlistGrid.visible then choosePlaylist(m.playlistGrid.itemSelected)
+sub showMosaicGrid(cards as object, focusIndex as integer)
+    content = CreateObject("roSGNode", "ContentNode")
+    for each card in cards
+        item = content.CreateChild("ContentNode")
+        item.title = rokuDisplayText(card.title)
+        item.ShortDescriptionLine2 = rokuDisplayText(card.subtitle)
+        item.AddFields({ covers: card.covers })
+    end for
+    m.mosaicGrid.content = content
+    m.mosaicGrid.jumpToItem = focusIndex
+    m.mosaicGrid.visible = true
+    m.mosaicGrid.SetFocus(true)
+    updateDock()
+end sub
+
+sub selectMosaicCover()
+    if not m.mosaicGrid.visible then return
+    if m.page = "playlists" then choosePlaylist(m.mosaicGrid.itemSelected)
+    if m.page = "artist" then chooseAlbum(m.mosaicGrid.itemSelected)
 end sub
 
 sub choosePlaylist(index as integer)
@@ -98,8 +108,7 @@ sub choosePlaylist(index as integer)
 end sub
 
 sub showPlaylistViewOptions()
-    m.playlistIndex = m.menu.itemFocused
-    if m.playlistGrid.visible then m.playlistIndex = m.playlistGrid.itemFocused
+    m.playlistIndex = activeBrowseControl().itemFocused
     if m.playlistIndex < 0 then m.playlistIndex = 0
     m.page = "playlistView"
     rows = [{title: "Covers", action: "covers"}, {title: "Details", action: "details"}]
@@ -171,10 +180,10 @@ sub restoreSearchFocus()
 end sub
 
 function musicSearch(tracks as object, query as string) as object
-    terms = LCase(query).Trim().Split(" ")
+    terms = LCase(rokuDisplayText(query)).Trim().Split(" ")
     matches = []
     for each track in tracks
-        haystack = LCase(track.title + " " + track.artist + " " + track.album)
+        haystack = LCase(rokuDisplayText(track.title + " " + track.artist + " " + track.album))
         matched = true
         for each term in terms
             if term <> "" and Instr(1, haystack, term) = 0
@@ -233,19 +242,32 @@ sub buildLibraryNavigation()
     childCount = m.libraryNav.GetChildCount()
     if childCount > 0 then m.libraryNav.RemoveChildrenIndex(childCount, 0)
     m.navButtons = []
+    m.navLabels = []
     for index = 0 to m.navActions.Count() - 1
+        left = index * 248
         button = m.libraryNav.CreateChild("Button")
         button.text = m.navActions[index].title
-        button.translation = [index * 248, 0]
+        button.translation = [left, 0]
         button.minWidth = 236
         button.maxWidth = 236
-        button.height = 48
+        button.height = 56
         button.iconUri = ""
         button.focusedIconUri = ""
-        button.textFont = m.skipNext.textFont
-        button.focusedTextFont = m.skipNext.focusedTextFont
+        button.textColor = "0x00000000"
+        button.focusedTextColor = "0x00000000"
+        button.focusBitmapUri = "pkg:/images/navigation-focus.png"
         button.ObserveField("buttonSelected", "selectNavigationTab")
         m.navButtons.Push(button)
+
+        label = m.libraryNav.CreateChild("Label")
+        label.text = button.text
+        label.translation = [left + 18, 5]
+        label.width = 200
+        label.height = 46
+        label.horizAlign = "center"
+        label.vertAlign = "center"
+        label.font = m.skipNext.textFont
+        m.navLabels.Push(label)
     end for
     updateNavigationTab()
 end sub
@@ -253,10 +275,10 @@ end sub
 sub updateNavigationTab()
     for index = 0 to m.navActions.Count() - 1
         active = m.navActions[index].action = m.navSection
-        button = m.navButtons[index]
-        button.showFocusFootprint = active
-        button.textColor = "0xF7DCEBFF"
-        if active then button.textColor = "0xF0AFCDFF"
+        m.navButtons[index].showFocusFootprint = active
+        label = m.navLabels[index]
+        label.color = "0xF7DCEBFF"
+        if active then label.color = "0xF0AFCDFF"
     end for
 end sub
 
@@ -288,7 +310,7 @@ function handleLibraryNavigation(key as string) as boolean
         ' Non-wrapping native lists and grids pass Up through at their first row.
         columns = 1
         if m.coverGrid.visible then columns = m.coverGrid.numColumns
-        if m.playlistGrid.visible then columns = m.playlistGrid.numColumns
+        if m.mosaicGrid.visible then columns = m.mosaicGrid.numColumns
         if control = invalid or control.itemFocused < columns
             focusLibraryNavigation()
             return true

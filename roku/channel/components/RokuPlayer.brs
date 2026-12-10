@@ -15,17 +15,23 @@ sub initPlayer()
     m.audio.ObserveField("position", "trackPositionChanged")
 end sub
 
-function libraryArt(art as dynamic) as string
+function libraryArtworkUrl(art as dynamic) as string
     if art <> invalid
         if m.top.cloud and Left(art, 8) = "https://" then return art
         if not m.top.cloud and Left(art, 7) = "/media/" then return m.top.serverUrl + art
     end if
-    return "pkg:/images/library.jpg"
+    return ""
+end function
+
+function libraryArt(art as dynamic) as string
+    url = libraryArtworkUrl(art)
+    if url = "" then return "pkg:/images/library.jpg"
+    return url
 end function
 
 function activeBrowseControl() as object
     if m.coverGrid.visible then return m.coverGrid
-    if m.playlistGrid.visible then return m.playlistGrid
+    if m.mosaicGrid.visible then return m.mosaicGrid
     if m.menu.visible and m.rows.Count() > 0 then return m.menu
     return invalid
 end function
@@ -64,7 +70,7 @@ end sub
 sub updateDock()
     m.dock.visible = m.current >= 0
     m.dockHint.text = "Right  Now playing"
-    if m.coverGrid.visible or m.playlistGrid.visible then m.dockHint.text = "Up  Navigation"
+    if m.coverGrid.visible or m.mosaicGrid.visible then m.dockHint.text = "Up  Navigation"
 end sub
 
 sub updateUpNext()
@@ -75,7 +81,7 @@ sub updateUpNext()
     m.nextTitle.text = "End of queue"
     if hasNext
         track = m.queue[nextIndex]
-        m.nextTitle.text = track.title + "  ·  " + track.artist
+        m.nextTitle.text = rokuDisplayText(track.title + "  ·  " + track.artist)
     end if
 end sub
 

@@ -26,7 +26,7 @@ sub init()
     m.signInDigits = 4
     m.sessionRegistry = CreateObject("roRegistrySection", "SufferingJukebox")
     initAlbums()
-    initPlaylistViews()
+    initMosaicGrid()
     initPlayer()
     initLyrics()
     m.menu.ObserveField("itemSelected", "selectRow")
@@ -103,6 +103,10 @@ end sub
 
 sub showArtist(focusIndex as integer)
     m.page = "artist"
+    if m.artistMode = "tracks"
+        showArtistTracks(focusIndex)
+        return
+    end if
     albums = [{ title: "Play all", action: "playArtist", artist: m.artist }]
     for each album in m.albums
         if album.artist = m.artist then albums.Push(album)
@@ -123,28 +127,32 @@ sub showAlbum()
     showMenu(m.albumTitle, m.artist, rows, 0)
 end sub
 
+function rokuDisplayText(value as string) as string
+    return value.Replace("‐", "-").Replace("‑", "-")
+end function
+
 sub showMenu(title as string, context as string, rows as object, focusIndex as integer)
     m.loadingScreen.visible = false
     m.coverGrid.visible = false
-    m.playlistGrid.visible = false
+    m.mosaicGrid.visible = false
     m.libraryNav.visible = m.libraryReady
     m.heading.translation = [88, 170]
     m.context.translation = [88, 240]
     m.menu.translation = [88, 306]
     if m.libraryReady
-        m.heading.translation = [88, 207]
+        m.heading.translation = [88, 216]
         m.context.translation = [88, 268]
         m.menu.translation = [88, 320]
         updateNavigationTab()
     end if
     m.menu.itemSize = [1096, 66]
     if m.page = "albums" or m.page = "artist" or m.page = "playlists" then m.menu.itemSize = [1700, 66]
-    m.heading.text = title
-    m.context.text = context
+    m.heading.text = rokuDisplayText(title)
+    m.context.text = rokuDisplayText(context)
     m.rows = rows
     content = CreateObject("roSGNode", "ContentNode")
     for each row in rows
-        content.CreateChild("ContentNode").title = row.title
+        content.CreateChild("ContentNode").title = rokuDisplayText(row.title)
     end for
     m.menu.content = content
     m.menu.jumpToItem = focusIndex
@@ -180,16 +188,12 @@ sub selectRow()
         else
             cloudRequest("signout", "/api/sj-carplay-key", "DELETE", invalid)
         end if
+    else if m.page = "artist" and m.artistMode = "tracks"
+        startQueue(m.browseTracks, row.trackIndex)
     else if m.page = "artist" or m.page = "albums"
         chooseAlbum(index)
     else if m.page = "albumView"
-        if row.action = "nowPlaying"
-            returnToAlbums()
-            showNowPlaying()
-        else
-            saveAlbumMode(row.action)
-            returnToAlbums()
-        end if
+        selectAlbumViewOption(row.action)
     else if m.page = "album"
         startQueue(m.albumTracks, index)
     else if m.page = "playlists"
@@ -239,12 +243,12 @@ sub playTrack(index as integer)
     if firstPlayback and m.libraryReady then buildLibraryNavigation()
     track = m.queue[index]
     clearLyrics()
-    m.song.text = track.title
-    m.credit.text = track.artist
-    if track.album <> "" then m.credit.text = track.artist + "  ·  " + track.album
+    m.song.text = rokuDisplayText(track.title)
+    m.credit.text = rokuDisplayText(track.artist)
+    if track.album <> "" then m.credit.text = m.credit.text + "  ·  " + rokuDisplayText(track.album)
     m.art.uri = libraryArt(track.art)
     m.dockArt.uri = m.art.uri
-    m.dockTitle.text = track.title + "  ·  " + track.artist
+    m.dockTitle.text = m.song.text + "  ·  " + rokuDisplayText(track.artist)
     updateUpNext()
     resetPlaybackProgress()
     m.playback.text = "Loading…"
@@ -336,7 +340,7 @@ end sub
 sub updateHelp()
     m.help.text = "OK  Select"
     if m.libraryNav.visible then m.help.text = m.help.text + "     ·     Up  Navigation"
-    if m.page = "albums" or m.page = "artist" then m.help.text = m.help.text + "     ·     *  Album view"
+    if m.page = "albums" or m.page = "artist" then m.help.text = m.help.text + "     ·     *  View options"
     if m.page = "playlists" and m.playlists.Count() > 0 then m.help.text = m.help.text + "     ·     *  Playlist view"
     if m.current >= 0 then m.help.text = m.help.text + "     ·     Play/Pause"
     m.playerHelp.text = "Back  Library    ·    OK / Play  Pause    ·    Rewind / Fast Forward  Previous / Next"
@@ -402,7 +406,7 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
         end if
     end if
     if m.current < 0 or m.videoActive then return false
-    if key = "right" and not m.nowPlaying and not m.coverGrid.visible and not m.playlistGrid.visible
+    if key = "right" and not m.nowPlaying and not m.coverGrid.visible and not m.mosaicGrid.visible
         showNowPlaying()
         return true
     end if

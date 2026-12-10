@@ -3,6 +3,8 @@ sub initAlbums()
     m.coverGrid.ObserveField("itemSelected", "selectCover")
     m.albumMode = m.sessionRegistry.Read("albumView")
     if m.albumMode <> "details" then m.albumMode = "art"
+    m.artistMode = m.sessionRegistry.Read("artistView")
+    if m.artistMode <> "tracks" then m.artistMode = "albums"
     m.albums = []
 end sub
 
@@ -59,11 +61,34 @@ sub showAlbums(focusIndex as integer)
     showAlbumCollection("Albums", m.albums, focusIndex)
 end sub
 
+function tracksForArtist(tracks as object, artist as string) as object
+    matches = []
+    for each track in tracks
+        if track.artist = artist then matches.Push(track)
+    end for
+    return matches
+end function
+
+sub showArtistTracks(focusIndex as integer)
+    m.browseTracks = tracksForArtist(m.tracks, m.artist)
+    rows = []
+    if m.browseTracks.Count() > 0 then rows.Push({ title: "Play all", trackIndex: 0 })
+    for index = 0 to m.browseTracks.Count() - 1
+        track = m.browseTracks[index]
+        label = track.title
+        if track.album <> "" then label = label + "  ·  " + track.album
+        rows.Push({ title: label, trackIndex: index })
+    end for
+    context = "All Tracks  ·  " + songCount(m.browseTracks.Count())
+    showMenu(m.artist, context, rows, focusIndex)
+end sub
+
 sub showAlbumCollection(title as string, albums as object, focusIndex as integer)
     m.albumRows = albums
     mode = "Album Art"
     if m.albumMode = "details" then mode = "Details"
     context = mode + "  ·  Use * to change view"
+    if m.page = "artist" then context = "Albums  ·  " + context
     if m.albumMode = "details"
         rows = []
         for each album in albums
@@ -72,17 +97,32 @@ sub showAlbumCollection(title as string, albums as object, focusIndex as integer
             rows.Push({ title: label })
         end for
         showMenu(title, context, rows, focusIndex)
+    else if m.page = "artist"
+        showMenu(title, context, [], 0)
+        showMosaicGrid(artistAlbumCards(albums), focusIndex)
     else
         showMenu(title, context, [], 0)
         cards = []
         for each album in albums
-            subtitle = album.artist
-            if album.action <> "playArtist" and m.page = "artist" then subtitle = songCount(album.count)
-            cards.Push({ title: album.title, art: album.art, subtitle: subtitle })
+            cards.Push({ title: album.title, art: album.art, subtitle: album.artist })
         end for
         showCoverGrid(cards, focusIndex)
     end if
 end sub
+
+function artistAlbumCards(albums as object) as object
+    cards = []
+    for each album in albums
+        if album.action = "playArtist"
+            covers = mosaicCovers(albums)
+            if covers.Count() = 0 then covers = ["pkg:/images/shuffle.png"]
+            cards.Push({ title: album.title, subtitle: "", covers: covers })
+        else
+            cards.Push({ title: album.title, subtitle: songCount(album.count), covers: [libraryArt(album.art)] })
+        end if
+    end for
+    return cards
+end function
 
 sub showCoverGrid(cards as object, focusIndex as integer)
     content = CreateObject("roSGNode", "ContentNode")
@@ -90,8 +130,8 @@ sub showCoverGrid(cards as object, focusIndex as integer)
         item = content.CreateChild("ContentNode")
         item.HDPosterUrl = libraryArt(card.art)
         item.SDPosterUrl = item.HDPosterUrl
-        item.ShortDescriptionLine1 = card.title
-        item.ShortDescriptionLine2 = card.subtitle
+        item.ShortDescriptionLine1 = rokuDisplayText(card.title)
+        item.ShortDescriptionLine2 = rokuDisplayText(card.subtitle)
     end for
     m.coverGrid.content = content
     m.coverGrid.jumpToItem = focusIndex
@@ -108,7 +148,7 @@ sub selectCover()
         m.homeArtistIndex = index
         m.artist = m.artists[index].title
         showArtist(0)
-    else if m.page = "artist" or m.page = "albums"
+    else if m.page = "albums"
         chooseAlbum(index)
     end if
 end sub
@@ -117,11 +157,7 @@ sub chooseAlbum(index as integer)
     if index < 0 or index >= m.albumRows.Count() then return
     selected = m.albumRows[index]
     if selected.action = "playArtist"
-        tracks = []
-        for each track in m.tracks
-            if track.artist = m.artist then tracks.Push(track)
-        end for
-        startQueue(tracks, 0)
+        startQueue(tracksForArtist(m.tracks, m.artist), 0)
     else
         m.albumReturn = m.page
         m.albumIndex = index
@@ -134,18 +170,48 @@ end sub
 
 sub showAlbumViewOptions()
     m.albumReturn = m.page
-    if m.coverGrid.visible
-        m.albumIndex = m.coverGrid.itemFocused
-    else
-        m.albumIndex = m.menu.itemFocused
-    end if
+    m.albumIndex = activeBrowseControl().itemFocused
     if m.albumIndex < 0 then m.albumIndex = 0
     m.page = "albumView"
+    rows = []
+    focusIndex = 0
+    if m.albumMode = "details" then focusIndex = 1
     selectedTitle = "Album Art"
-    if m.albumMode = "details" then selectedTitle = "Details"
-    rows = [{ title: "Album Art", action: "art" }, { title: "Details", action: "details" }]
+    if focusIndex = 1 then selectedTitle = "Details"
+    if m.albumReturn = "artist"
+        rows.Push({ title: "Albums", action: "albums" })
+        rows.Push({ title: "All Tracks", action: "tracks" })
+        focusIndex = 0
+        selectedTitle = "Albums  ·  " + selectedTitle
+        if m.artistMode = "tracks"
+            focusIndex = 1
+            selectedTitle = "All Tracks"
+        end if
+    end if
+    rows.Push({ title: "Album Art", action: "art" })
+    rows.Push({ title: "Details", action: "details" })
     if m.current >= 0 then rows.Push({ title: "Now playing", action: "nowPlaying" })
-    showMenu("Album view", "Current view  ·  " + selectedTitle, rows, 0)
+    showMenu("View options", "Current view  ·  " + selectedTitle, rows, focusIndex)
+end sub
+
+sub selectAlbumViewOption(action as string)
+    if action = "nowPlaying"
+        returnToAlbums()
+        showNowPlaying()
+        return
+    end if
+    if m.albumReturn = "artist"
+        mode = "albums"
+        if action = "tracks" then mode = "tracks"
+        if mode <> m.artistMode
+            m.artistMode = mode
+            m.albumIndex = 0
+            m.sessionRegistry.Write("artistView", mode)
+            m.sessionRegistry.Flush()
+        end if
+    end if
+    if action = "art" or action = "details" then saveAlbumMode(action)
+    returnToAlbums()
 end sub
 
 sub saveAlbumMode(mode as string)
