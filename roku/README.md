@@ -1,0 +1,51 @@
+# Suffering Jukebox for Roku
+
+This local Roku channel browses music by artist and album. Pick a song to play the rest of the album in order, choose **Play all** in an artist’s library, or choose **Shuffle all** from the home screen. Use the Roku remote’s Play/Pause, Rewind, and Fast Forward buttons for audio playback, previous track, and next track. Videos use Roku’s full-screen player.
+
+## Stream your uploaded library
+
+```bash
+python3 build.py
+```
+
+Upload `dist/suffering-jukebox-roku.zip` in the Roku’s [Development Application Installer](https://developer.roku.com/dev/docs/developer-setup). The Roku displays a sign-in code. On your phone or computer, open [sufferingjukebox.stream/roku](https://www.sufferingjukebox.stream/roku), sign in with your Suffering Jukebox account, and approve the code shown on your TV. The Roku keeps a revocable audio-library key and requests a fresh online stream each time you choose a track. Use the **Options** button on the Roku remote to refresh the library or sign out.
+
+The web deployment needs the `/roku` page, the `/api/roku/link` route, and the `roku_device_sign_in` database migration before the app can pair. The Roku supports uploaded MP3, AAC, M4A, FLAC, and WAV files. A Roku has one development app slot. Suffering Jukebox can coexist with a Store-installed Shutterfield app.
+
+## Optional local library
+
+Use Python 3.10 or later on a machine the Roku can reach on the home network. Put each artist’s files directly inside an artist folder or inside album subfolders. The host reads titles, albums, and track numbers from media tags and falls back to filenames and folders. For artwork, put `cover.jpg`, `folder.jpg`, `cover.png`, or `folder.png` beside the media. The host supports MP3 audio and Roku-compatible MP4 video such as H.264 with AAC audio.
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python serve.py /path/to/library \
+  --artist 'Silver Jews' --artist 'Purple Mountains' \
+  --bind 10.0.0.139 --port 8743
+```
+
+Run these commands from `roku/`. On Windows, use `python` to create the environment and `.venv\Scripts\python.exe` to run it. Choose the host’s current home-network IPv4 address for `--bind`. The server indexes only the artist folders listed on the command line. Restart it after adding or retagging files.
+
+### Run on the Beast
+
+The library lives in `~/apps/suffering-jukebox-roku/library`. The Docker container mounts it read-only and accepts clients on the home subnet. From a folder containing this Dockerfile, `serve.py`, and `requirements.txt`, run:
+
+```bash
+docker build -t suffering-jukebox-roku .
+docker run -d --name suffering-jukebox-roku --restart unless-stopped \
+  --user "$(id -u):$(id -g)" \
+  --publish 10.0.0.139:8743:8743 \
+  --mount "type=bind,source=$HOME/apps/suffering-jukebox-roku/library,target=/library,readonly" \
+  suffering-jukebox-roku /library --bind 0.0.0.0 --port 8743 \
+  --client-network 10.0.0.0/24 --artist 'Silver Jews' --artist 'Purple Mountains'
+```
+
+Run `docker restart suffering-jukebox-roku` after changing the Beast’s library. The catalog is available at `http://10.0.0.139:8743/catalog.json` on the home network.
+
+### Build for the local host
+
+```bash
+python3 build.py http://10.0.0.139:8743
+```
+
+If the music host’s address changes, rebuild the ZIP with the new address and reinstall it.

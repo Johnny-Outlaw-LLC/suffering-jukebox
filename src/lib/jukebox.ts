@@ -139,7 +139,7 @@ export const RESERVED_SLUGS = new Set([
   "faq", "favicon", "feed", "for-artists", "for-listeners", "help", "home", "images", "img", "index", "j",
   "join", "jukebox", "jukeboxes", "legal", "live", "login", "logout", "me",
   "new", "news", "oembed", "p", "playlist", "playlists", "pricing", "privacy",
-  "qr", "queue", "robots", "rss", "s", "search", "settings", "share",
+  "qr", "queue", "robots", "roku", "rss", "s", "search", "settings", "share",
   "share-image", "signin", "signout", "signup", "sitemap", "song", "songs",
   "static", "support", "terms", "test-coverage", "track", "tracks", "yt-frame",
   "well-known",

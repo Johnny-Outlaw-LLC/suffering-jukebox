@@ -6681,6 +6681,26 @@ html[data-surface="rk"] .hdr-brand-mobile img, html[data-surface="rk"] body.ligh
   </div>
 </div>
 
+<div class="modal-overlay" id="rokuLinkOverlay">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="roku-link-title">
+    <div class="modal-header">
+      <h1 class="modal-title" id="roku-link-title">Link a Roku</h1>
+      <a class="modal-close" href="/" aria-label="Close">✕</a>
+    </div>
+    <form id="roku-link-form">
+      <div class="modal-body">
+        <p id="roku-link-account"></p>
+        <label for="roku-link-code">Code shown on your TV</label>
+        <input class="m-input" id="roku-link-code" type="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="9" required>
+        <p id="roku-link-status" role="status" aria-live="polite"></p>
+      </div>
+      <div class="modal-footer">
+        <button class="m-btn" id="roku-link-submit" type="submit" disabled>Link Roku</button>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div class="modal-overlay" id="admOverlay">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="adm-title">
     <div class="modal-header">
@@ -44648,6 +44668,53 @@ async function sjApiJson(method, path, body, timeoutMs) {
   }
   if (!ok || !out.ok) throw new Error(out.error || 'Something went wrong. Please try again.');
   return out;
+}
+
+if (window.location.pathname.replace(/\/$/, '') === '/roku') {
+  const overlay = document.getElementById('rokuLinkOverlay');
+  const account = document.getElementById('roku-link-account');
+  const codeInput = document.getElementById('roku-link-code');
+  const status = document.getElementById('roku-link-status');
+  const submit = document.getElementById('roku-link-submit');
+  const storedCode = sessionStorage.getItem('sj-roku-code');
+  if (storedCode) codeInput.value = storedCode;
+  overlay.classList.add('open');
+
+  async function showLinkAccount() {
+    const { data } = await sbAuth.auth.getSession();
+    const user = data?.session?.user;
+    account.textContent = user ? `Linking with ${user.email}` : 'Sign in to connect your uploaded audio library.';
+    submit.textContent = user ? 'Link Roku' : 'Sign in';
+    submit.disabled = false;
+    return user;
+  }
+
+  void showLinkAccount();
+  codeInput.focus();
+  document.getElementById('roku-link-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    status.textContent = '';
+    const code = codeInput.value.trim().toUpperCase().replace(/[\s-]/g, '');
+    if (!/^[2-9A-HJ-NP-Z]{8}$/.test(code)) {
+      status.textContent = 'Enter the eight characters shown on your TV.';
+      return;
+    }
+    if (!await showLinkAccount()) {
+      sessionStorage.setItem('sj-roku-code', code);
+      handleAuthClick();
+      return;
+    }
+    submit.disabled = true;
+    try {
+      await sjApiJson('POST', '/api/roku/link', { action: 'approve', code });
+      sessionStorage.removeItem('sj-roku-code');
+      codeInput.readOnly = true;
+      status.textContent = 'Roku linked. Your uploaded music will appear on the TV.';
+    } catch (error) {
+      status.textContent = error.message;
+      submit.disabled = false;
+    }
+  });
 }
 
 function ugcPost(body) {

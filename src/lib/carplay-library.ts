@@ -24,6 +24,8 @@ export type CarplayTrack = {
   artworkUrl: string | null;
   durationSeconds: number | null;
   source: CarplaySource;
+  disc: number | null;
+  track: number | null;
 };
 
 // ── Keys ────────────────────────────────────────────────────────────
@@ -95,7 +97,7 @@ async function describe(sb: SupabaseClient, sourceById: Map<string, CarplaySourc
   if (!ids.length) return [];
   const tracks = await inChunks(ids, async (part) => {
     const { data, error } = await sb.schema(JUKEBOX_SCHEMA).from("tracks")
-      .select("id,name,album_id,duration_ms").in("id", part);
+      .select("id,name,album_id,duration_ms,disc_number,track_number").in("id", part);
     if (error) throw error;
     return data ?? [];
   });
@@ -130,6 +132,8 @@ async function describe(sb: SupabaseClient, sourceById: Map<string, CarplaySourc
       artworkUrl: art,
       durationSeconds: fileSeconds || (t.duration_ms ? Math.round(t.duration_ms / 1000) : null),
       source: sourceById.get(t.id)!,
+      disc: t.disc_number ?? null,
+      track: t.track_number ?? null,
     };
   });
 }
@@ -146,13 +150,24 @@ export async function carplayLibrary(
   if (userId) {
     // Own uploads win the label: "mine" is the one that still plays if the
     // artist later withdraws the licence.
-    const { data, error } = await sb.schema(JUKEBOX_SCHEMA).from("track_audio")
-      .select("track_id,storage_path,duration_seconds").eq("uploaded_by", userId);
-    if (error) throw error;
-    (data ?? []).filter((r) => r.storage_path).forEach((r) => {
-      sourceById.set(r.track_id, "mine");
-      durationById.set(r.track_id, Number(r.duration_seconds) || null);
-    });
+    let after: string | null = null;
+    const pageSize = 1000;
+    for (;;) {
+      const query = sb.schema(JUKEBOX_SCHEMA).from("track_audio")
+        .select("id,track_id,storage_path,duration_seconds").eq("uploaded_by", userId)
+        .order("id").limit(pageSize);
+      if (after) query.gt("id", after);
+      const { data, error } = await query;
+      if (error) throw error;
+      const rows = data ?? [];
+      for (const row of rows) {
+        if (!row.storage_path) continue;
+        sourceById.set(row.track_id, "mine");
+        durationById.set(row.track_id, Number(row.duration_seconds) || null);
+      }
+      if (rows.length < pageSize) break;
+      after = rows[rows.length - 1].id;
+    }
   }
   return describe(sb, sourceById, durationById, origin);
 }
