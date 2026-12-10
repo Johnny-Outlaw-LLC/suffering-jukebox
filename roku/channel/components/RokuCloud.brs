@@ -1,3 +1,33 @@
+sub openLibrary()
+    if m.top.cloud and m.top.serverUrl <> ""
+        session = invalid
+        saved = m.sessionRegistry.Read("cloudSession")
+        if saved <> "" then session = ParseJson(saved)
+        if session <> invalid and session.origin = m.top.serverUrl and session.key <> invalid
+            m.top.accessKey = session.key
+        else
+            legacy = m.sessionRegistry.Read(m.top.serverUrl)
+            if legacy <> "" then saveCloudSession(legacy)
+        end if
+        print "[jukebox] saved sign-in restored: "; m.top.accessKey <> ""
+    end if
+    loadLibrary()
+end sub
+
+sub saveCloudSession(key as string)
+    m.top.accessKey = key
+    if key = ""
+        m.sessionRegistry.Delete("cloudSession")
+    else
+        if not m.sessionRegistry.Write("cloudSession", FormatJson({ origin: m.top.serverUrl, key: key }))
+            print "[jukebox] could not store sign-in"
+            return
+        end if
+    end if
+    m.sessionRegistry.Delete(m.top.serverUrl)
+    if not m.sessionRegistry.Flush() then print "[jukebox] could not flush sign-in settings"
+end sub
+
 sub cloudRequest(action as string, path as string, method as string, body as dynamic)
     if m.cloudTask <> invalid then m.cloudTask.UnobserveField("result")
     m.cloudAction = action
@@ -18,7 +48,7 @@ sub cloudResult(event as object)
     action = m.cloudAction
     m.cloudTask = invalid
     if action = "catalog"
-        if result.code <> 200 or data = invalid
+        if result.code <> 200 or data = invalid or data.ok <> true
             showRetry("Couldn’t reach your online library.")
         else if data.signedIn <> true
             clearCloudAccount()
@@ -51,13 +81,16 @@ end sub
 
 sub clearCloudAccount()
     stopMedia()
-    m.top.accessKey = ""
+    saveCloudSession("")
     m.signInEmail = ""
     m.tracks = []
     m.artists = []
     m.queue = []
     m.current = -1
     m.player.visible = false
+    m.nowPlaying = false
+    m.browser.visible = true
+    m.albums = []
     m.tracksById = {}
     m.playlists = []
     m.browseTracks = []
@@ -96,6 +129,7 @@ sub showCloudLibrary(data as object)
         m.tracksById[track.id] = track
         if m.artists.Count() = 0 or m.artists.Peek() <> track.artist then m.artists.Push(track.artist)
     end for
+    rebuildAlbumIndex()
     if m.tracks.Count() = 0 then m.libraryName = "This account has no uploaded audio yet."
     showHome(0)
 end sub
@@ -103,7 +137,7 @@ end sub
 sub resolveCloudStream(track as object)
     m.streamTask = CreateObject("roSGNode", "CatalogTask")
     m.streamTask.serverUrl = m.top.serverUrl
-    m.streamTask.path = "/api/sj-carplay-stream?track_id=" + track.id + "&lyrics=1"
+    m.streamTask.path = "/api/sj-carplay-stream?track_id=" + track.id + "&lyrics=1&device=roku"
     m.streamTask.accessKey = m.top.accessKey
     m.streamTask.ObserveField("result", "streamResolved")
     m.streamTask.control = "run"
@@ -124,16 +158,10 @@ sub streamResolved(event as object)
         return
     end if
 
-    path = LCase(data.url.Split("?")[0])
-    streamFormat = ""
-    if Right(path, 4) = ".mp3" then streamFormat = "mp3"
-    if Right(path, 4) = ".aac" or Right(path, 4) = ".m4a" then streamFormat = "aac"
-    if Right(path, 5) = ".flac" then streamFormat = "flac"
-    if Right(path, 4) = ".wav" then streamFormat = "wav"
-    if streamFormat = ""
+    if data.streamFormat = invalid or data.streamFormat = ""
         m.playback.text = "This audio format can’t play on Roku"
         return
     end if
     loadLyrics(data.lyrics)
-    playUrl(m.queue[m.current].title, data.url, streamFormat)
+    playUrl(m.queue[m.current].title, data.url, data.streamFormat)
 end sub

@@ -7,15 +7,13 @@ sub initLyrics()
         label.font = m.context.font
         m.lyricLabels.Push(label)
     end for
-    m.audio.ObserveField("position", "lyricPositionChanged")
     clearLyrics()
 end sub
 
 sub clearLyrics()
-    if m.lyricsFocused = true then m.menu.SetFocus(true)
+    if m.lyricsFocused = true then m.player.SetFocus(true)
     m.lyricsFocused = false
     m.lyricsPanel.visible = false
-    m.art.visible = true
     m.lyrics = []
     m.lyricsTimed = false
     m.lyricOffset = 0
@@ -27,7 +25,6 @@ sub loadLyrics(data as dynamic)
     if data.lines.Count() = 0 then return
     m.lyrics = data.lines
     m.lyricsTimed = data.timed = true
-    m.art.visible = false
     m.lyricsPanel.visible = true
     if m.lyricsTimed
         m.lyricsTitle.text = "Lyrics"
@@ -82,7 +79,7 @@ sub paintLyrics()
 end sub
 
 function handleLyricsKey(key as string) as boolean
-    if not m.lyricsPanel.visible or m.lyricsTimed then return false
+    if not m.nowPlaying or not m.lyricsPanel.visible or m.lyricsTimed then return false
     if key = "right" and not m.lyricsFocused
         m.lyricsFocused = true
         m.lyricsPanel.SetFocus(true)
@@ -90,9 +87,9 @@ function handleLyricsKey(key as string) as boolean
         return true
     end if
     if not m.lyricsFocused then return false
-    if key = "left" or key = "back"
+    if key = "left"
         m.lyricsFocused = false
-        m.menu.SetFocus(true)
+        m.player.SetFocus(true)
         updateHelp()
         return true
     else if key = "up" or key = "down"

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { isUuid } from "@/lib/artist-rights";
 import { createB2DownloadUrl, sisterB2RedirectUrl } from "@/lib/b2-audio";
 import { createSjServiceClient } from "@/lib/sj-admin-auth";
-import { CARPLAY_URL_SECONDS, carKeyUser, carplayStoragePath } from "@/lib/carplay-library";
+import { CARPLAY_URL_SECONDS, carKeyUser, carplayStoragePath, rokuAudioFormat } from "@/lib/carplay-library";
 import { loadTrackLyrics } from "@/lib/jukebox-db";
 import { LRC_MAX_LINES, parseLrcLines } from "@/lib/lrc";
 
@@ -53,7 +53,8 @@ export async function GET(req: NextRequest) {
   try {
     const sb = createSjServiceClient();
     const userId = await carKeyUser(sb, req);
-    const path = await carplayStoragePath(sb, trackId, userId);
+    const forRoku = req.nextUrl.searchParams.get("device") === "roku";
+    const path = await carplayStoragePath(sb, trackId, userId, forRoku);
     if (!path) return noStore({ ok: false, error: "Not available in CarPlay." }, 404);
     const wantsLyrics = !!userId && req.nextUrl.searchParams.get("lyrics") === "1";
     const [url, lyrics] = await Promise.all([
@@ -63,7 +64,11 @@ export async function GET(req: NextRequest) {
         return null;
       }) : null,
     ]);
-    return noStore({ ok: true, url, expiresIn: CARPLAY_URL_SECONDS, ...(wantsLyrics ? { lyrics } : {}) });
+    return noStore({
+      ok: true, url, expiresIn: CARPLAY_URL_SECONDS,
+      ...(forRoku ? { streamFormat: rokuAudioFormat(path) } : {}),
+      ...(wantsLyrics ? { lyrics } : {}),
+    });
   } catch (error) {
     console.error("[sj-carplay-stream]", error);
     return noStore({ ok: false, error: "Could not authorize audio." }, 500);

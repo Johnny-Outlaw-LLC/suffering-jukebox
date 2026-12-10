@@ -12,7 +12,7 @@ sub receivePlaylists(playlists as object)
             track = m.tracksById[id]
             if track <> invalid then tracks.Push(track)
         end for
-        m.playlists.Push({ title: playlist.name, owner: playlist.owner, total: playlist.track_ids.Count(), tracks: tracks })
+        if tracks.Count() > 0 then m.playlists.Push({ title: playlist.name, owner: playlist.owner, tracks: tracks })
     end for
     showPlaylists(0)
 end sub
@@ -23,11 +23,11 @@ sub showPlaylists(focusIndex as integer)
     for each playlist in m.playlists
         title = playlist.title
         if playlist.owner <> "" then title = title + "  ·  " + playlist.owner
-        title = title + "  ·  " + playlist.tracks.Count().ToStr() + " playable"
+        title = title + "  ·  " + songCount(playlist.tracks.Count())
         rows.Push({ title: title })
     end for
     context = "Your playlists, shared playlists, and public playlists"
-    if rows.Count() = 0 then context = "No playlists are available for this account."
+    if rows.Count() = 0 then context = "No playlists have audio available on Roku."
     showMenu("Playlists", context, rows, focusIndex)
 end sub
 
@@ -35,7 +35,7 @@ sub showPlaylist(playlist as object)
     m.page = "playlist"
     m.browseTracks = playlist.tracks
     count = m.browseTracks.Count()
-    context = count.ToStr() + " of " + playlist.total.ToStr() + " tracks playable on Roku"
+    context = songCount(count)
     rows = []
     if count > 0 then rows.Push({ title: "Play all", trackIndex: 0 })
     for index = 0 to count - 1

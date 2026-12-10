@@ -2,7 +2,9 @@
 
 This local Roku channel browses music by artist and album. Pick a song to play the rest of the album in order, choose **Play all** in an artist’s library, or choose **Shuffle all** from the home screen. Use the Roku remote’s Play/Pause, Rewind, and Fast Forward buttons for audio playback, previous track, and next track. Videos use Roku’s full-screen player.
 
-Use **Search** to find a song, artist, or album in your library. **Playlists** shows playlists your account can open and plays the available audio in playlist order. Timed lyrics follow the song in **Now playing**. When lyrics have no timing, press **Right** to scroll through them with **Up** and **Down**, then press **Left** to return to the library.
+Open **Albums** from the library or choose an artist. Press **Options** (the star button) to switch between the **Album Art** grid and **Details** list. Roku remembers your choice.
+
+Use **Search** to find a song, artist, or album. **Playlists** shows playable songs in their original order and hides lists with no playable songs. Timed lyrics follow the song in **Now Playing**. For untimed lyrics, press **Right**, scroll with **Up** and **Down**, then press **Left** to return to the playback controls. Press **Back** to browse while the song plays.
 
 ## Stream your uploaded library
 
@@ -10,7 +12,7 @@ Use **Search** to find a song, artist, or album in your library. **Playlists** s
 python3 build.py
 ```
 
-Upload `dist/suffering-jukebox-roku.zip` in the Roku’s [Development Application Installer](https://developer.roku.com/dev/docs/developer-setup). Choose **Sign in with email** on the TV, share your Roku email or type your Suffering Jukebox email, then enter the four-digit code from your inbox. You can use your account password if you have one. The Roku keeps a revocable audio-library key and requests a fresh online stream each time you choose a track. Use the **Options** button on the Roku remote to refresh the library or sign out.
+Upload `dist/suffering-jukebox-roku.zip` in the Roku’s [Development Application Installer](https://developer.roku.com/dev/docs/developer-setup). Choose **Sign in with email** on the TV, share your Roku email or type your Suffering Jukebox email, then enter the four-digit code from your inbox. You can use your account password if you have one. The Roku keeps a revocable audio-library key across restarts and updates installed with **Replace with zip** and requests a fresh online stream each time you choose a track. Use **Options** from the library home to refresh the library or sign out.
 
 The web deployment needs the `/api/roku/sign-in` route and the `roku_email_sign_in` database migration. Sign-in email uses the same Resend configuration as playlist invitations. The Roku supports uploaded MP3, AAC, M4A, FLAC, and WAV files. A Roku has one development app slot. Suffering Jukebox can coexist with a Store-installed Shutterfield app.
 

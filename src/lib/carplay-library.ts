@@ -53,7 +53,8 @@ export async function carKeyUser(sb: SupabaseClient, req: NextRequest): Promise<
   const { data, error } = await sb.schema(JUKEBOX_SCHEMA)
     .from("carplay_keys").select("id,user_id,last_used_at")
     .eq("token_hash", hashCarKey(raw)).is("revoked_at", null).maybeSingle();
-  if (error || !data) return null;
+  if (error) throw error;
+  if (!data) return null;
   // Stamped at most hourly: a drive resolves a URL per song and none of those
   // writes would tell anybody anything the first one did not.
   const last = data.last_used_at ? Date.parse(data.last_used_at) : 0;
@@ -147,15 +148,17 @@ async function describe(sb: SupabaseClient, sourceById: Map<string, CarplaySourc
 }
 
 export async function carplayLibrary(
-  sb: SupabaseClient, userId: string | null, origin: string,
+  sb: SupabaseClient, userId: string | null, origin: string, forRoku = false,
 ): Promise<CarplayTrack[]> {
   const sourceById = new Map<string, CarplaySource>();
   const durationById = new Map<string, number | null>();
   const sharedIds = new Set<string>();
   const uploadedAt = new Map<string, string>();
 
-  const licensed = await approvedArtistAudioTracks(sb);
-  licensed.forEach((row) => sourceById.set(row.track_id, "artist"));
+  if (!forRoku) {
+    const licensed = await approvedArtistAudioTracks(sb);
+    licensed.forEach((row) => sourceById.set(row.track_id, "artist"));
+  }
 
   if (userId) {
     const uploaders = await privateAudioUploaders(sb, userId);
@@ -172,6 +175,7 @@ export async function carplayLibrary(
         const rows = data ?? [];
         for (const row of rows) {
           if (!row.storage_path || !isSafeOwnPath(row.storage_path, uploader, row.track_id)) continue;
+          if (forRoku && !rokuAudioFormat(row.storage_path)) continue;
           if (sourceById.get(row.track_id) === "mine") continue;
           // Existing clients use "mine" for the private, playable library.
           sourceById.set(row.track_id, "mine");
@@ -209,7 +213,7 @@ export async function carplayLibrary(
 /// The B2 key to sign for one track, applying the same two rules as the
 /// library: the caller's own upload, a shared upload, then an artist licence.
 export async function carplayStoragePath(
-  sb: SupabaseClient, trackId: string, userId: string | null,
+  sb: SupabaseClient, trackId: string, userId: string | null, forRoku = false,
 ): Promise<string | null> {
   if (userId) {
     const uploaders = await privateAudioUploaders(sb, userId);
@@ -219,16 +223,32 @@ export async function carplayStoragePath(
     if (error) throw error;
     for (const uploader of uploaders) {
       const row = data?.find((item) => item.uploaded_by === uploader && item.storage_path &&
-        isSafeOwnPath(item.storage_path, uploader, trackId));
+        isSafeOwnPath(item.storage_path, uploader, trackId) && (!forRoku || rokuAudioFormat(item.storage_path)));
       if (row) return row.storage_path;
     }
   }
+  if (forRoku) return null;
   const [licensed] = await approvedArtistAudioTracks(sb, [trackId]);
   if (!licensed) return null;
   const { data: audio, error } = await sb.schema(JUKEBOX_SCHEMA).from("track_audio")
     .select("storage_path").eq("id", licensed.track_audio_id).maybeSingle();
   if (error) throw error;
   return audio?.storage_path || null;
+}
+
+export function rokuAudioFormat(path: string): string | null {
+  const extension = path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+  switch (extension) {
+    case "mp3":
+    case "flac":
+    case "wav":
+    case "aac":
+      return extension;
+    case "m4a":
+      return "aac";
+    default:
+      return null;
+  }
 }
 
 // Mirrors isAuthorizedStoredPath in /api/sj-audio: new uploads live under

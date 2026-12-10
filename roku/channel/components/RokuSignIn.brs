@@ -140,7 +140,7 @@ sub emailSignInResult(action as string, result as object)
     status = "error"
     if result.code = 200 and result.data <> invalid and result.data.status <> invalid then status = result.data.status
     if status = "approved" and result.data.key <> invalid
-        m.top.accessKey = result.data.key
+        saveCloudSession(result.data.key)
         m.signInEmail = ""
         loadLibrary()
     else if status = "sent"

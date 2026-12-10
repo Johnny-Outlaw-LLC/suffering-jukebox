@@ -13,8 +13,9 @@ export async function GET(req: NextRequest) {
   try {
     const sb = createSjServiceClient();
     const userId = await carKeyUser(sb, req);
+    const forRoku = req.nextUrl.searchParams.get("device") === "roku";
     const [tracks, account] = await Promise.all([
-      carplayLibrary(sb, userId, req.nextUrl.origin),
+      carplayLibrary(sb, userId, req.nextUrl.origin, forRoku),
       userId ? carKeyAccount(sb, userId).catch(() => null) : null,
     ]);
     return NextResponse.json(
