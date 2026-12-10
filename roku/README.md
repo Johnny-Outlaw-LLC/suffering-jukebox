@@ -8,9 +8,9 @@ This local Roku channel browses music by artist and album. Pick a song to play t
 python3 build.py
 ```
 
-Upload `dist/suffering-jukebox-roku.zip` in the Roku’s [Development Application Installer](https://developer.roku.com/dev/docs/developer-setup). The Roku displays a sign-in code. On your phone or computer, open [sufferingjukebox.stream/roku](https://www.sufferingjukebox.stream/roku), sign in with your Suffering Jukebox account, and approve the code shown on your TV. The Roku keeps a revocable audio-library key and requests a fresh online stream each time you choose a track. Use the **Options** button on the Roku remote to refresh the library or sign out.
+Upload `dist/suffering-jukebox-roku.zip` in the Roku’s [Development Application Installer](https://developer.roku.com/dev/docs/developer-setup). Choose **Sign in with email** on the TV, share your Roku email or type your Suffering Jukebox email, then enter the four-digit code from your inbox. You can use your account password if you have one. The Roku keeps a revocable audio-library key and requests a fresh online stream each time you choose a track. Use the **Options** button on the Roku remote to refresh the library or sign out.
 
-The web deployment needs the `/roku` page, the `/api/roku/link` route, and the `roku_device_sign_in` database migration before the app can pair. The Roku supports uploaded MP3, AAC, M4A, FLAC, and WAV files. A Roku has one development app slot. Suffering Jukebox can coexist with a Store-installed Shutterfield app.
+The web deployment needs the `/api/roku/sign-in` route and the `roku_email_sign_in` database migration. Sign-in email uses the same Resend configuration as playlist invitations. The Roku supports uploaded MP3, AAC, M4A, FLAC, and WAV files. A Roku has one development app slot. Suffering Jukebox can coexist with a Store-installed Shutterfield app.
 
 ## Optional local library
 

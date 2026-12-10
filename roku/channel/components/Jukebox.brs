@@ -11,14 +11,13 @@ sub init()
     m.playback = m.top.FindNode("playback")
     m.audio = m.top.FindNode("audio")
     m.video = m.top.FindNode("video")
-    m.linkTimer = m.top.FindNode("linkTimer")
-    m.linkTimer.ObserveField("fire", "pollLink")
     m.tracks = []
     m.queue = []
     m.current = -1
     m.rows = []
     m.page = "loading"
     m.videoActive = false
+    m.signInEmail = ""
     m.menu.ObserveField("itemSelected", "selectRow")
     m.audio.ObserveField("state", "audioStateChanged")
     m.video.ObserveField("state", "videoStateChanged")
@@ -28,7 +27,7 @@ end sub
 sub loadLibrary()
     if m.top.serverUrl = "" then return
     if m.top.cloud and m.top.accessKey = ""
-        startLink()
+        showSignIn("Sign in with your email to stream your uploaded music.")
         return
     end if
     m.page = "loading"
@@ -151,10 +150,7 @@ sub selectRow()
     if m.page = "retry"
         loadLibrary()
     else if m.page = "signin"
-        startLink()
-    else if m.page = "link"
-        cancelLink()
-        showSignIn("Pair the TV to stream your uploaded music.")
+        beginEmailSignIn()
     else if m.page = "account"
         if index = 0
             loadLibrary()
@@ -319,9 +315,6 @@ function onKeyEvent(key as string, pressed as boolean) as boolean
             showArtist(m.albumIndex)
         else if m.page = "artist"
             showHome(m.artistIndex)
-        else if m.page = "link"
-            cancelLink()
-            showSignIn("Pair the TV to stream your uploaded music.")
         else if m.page = "account"
             showHome(0)
         else

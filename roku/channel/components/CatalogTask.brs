@@ -11,7 +11,7 @@ sub fetchCatalog()
     if m.top.accessKey <> "" then transfer.AddHeader("Authorization", "Bearer " + m.top.accessKey)
     if m.top.method = "POST"
         transfer.AddHeader("Content-Type", "application/json")
-        sent = transfer.AsyncPostFromString(FormatJson(m.top.requestBody))
+        sent = transfer.AsyncPostFromString(m.top.requestBody)
     else
         transfer.SetRequest(m.top.method)
         sent = transfer.AsyncGetToString()

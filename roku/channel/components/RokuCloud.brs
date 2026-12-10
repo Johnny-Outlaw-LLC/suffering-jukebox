@@ -1,8 +1,3 @@
-sub showSignIn(message as string)
-    m.page = "signin"
-    showMenu("Sign in", message, [{ title: "Get a sign-in code" }], 0)
-end sub
-
 sub cloudRequest(action as string, path as string, method as string, body as dynamic)
     if m.cloudTask <> invalid then m.cloudTask.UnobserveField("result")
     m.cloudAction = action
@@ -11,60 +6,24 @@ sub cloudRequest(action as string, path as string, method as string, body as dyn
     m.cloudTask.path = path
     m.cloudTask.method = method
     m.cloudTask.accessKey = m.top.accessKey
-    if body <> invalid then m.cloudTask.requestBody = body
+    if body <> invalid then m.cloudTask.requestBody = FormatJson(body)
     m.cloudTask.ObserveField("result", "cloudResult")
     m.cloudTask.control = "run"
-end sub
-
-sub startLink()
-    m.page = "link"
-    showMenu("Link this Roku", "Getting a sign-in code…", [{ title: "Cancel" }], 0)
-    cloudRequest("start", "/api/roku/link", "POST", { action: "start" })
-end sub
-
-sub cancelLink()
-    m.linkTimer.control = "stop"
-    if m.cloudTask <> invalid then m.cloudTask.UnobserveField("result")
-    m.deviceCode = ""
-end sub
-
-sub pollLink()
-    if m.page <> "link" or m.deviceCode = "" then return
-    cloudRequest("poll", "/api/roku/link", "POST", { action: "poll", deviceCode: m.deviceCode })
 end sub
 
 sub cloudResult()
     result = m.cloudTask.result
     data = result.data
     action = m.cloudAction
+    m.cloudTask = invalid
     if action = "catalog"
         if result.code <> 200 or data = invalid
             showRetry("Couldn’t reach your online library.")
         else if data.signedIn <> true
             clearCloudAccount()
-            showSignIn("Link the Roku to open your audio library.")
+            showSignIn("Sign in again to open your audio library.")
         else
             showCloudLibrary(data)
-        end if
-    else if action = "start"
-        if result.code <> 200 or data = invalid
-            showSignIn("Couldn’t get a code. Try again in a moment.")
-        else
-            m.deviceCode = data.deviceCode
-            code = Left(data.userCode, 4) + "-" + Right(data.userCode, 4)
-            address = Mid(m.top.serverUrl, 9)
-            if Left(address, 4) = "www." then address = Mid(address, 5)
-            showMenu(code, "Visit " + address + "/roku and enter this code.", [{ title: "Cancel" }], 0)
-            m.linkTimer.control = "start"
-        end if
-    else if action = "poll"
-        if data = invalid or result.code <> 200 or data.status = "pending"
-            m.linkTimer.control = "start"
-        else if data.status = "approved" and data.key <> invalid
-            m.top.accessKey = data.key
-            loadLibrary()
-        else
-            showSignIn("That code expired. Get a new one to link the TV.")
         end if
     else if action = "signout"
         if result.code = 200 and data <> invalid and data.ok = true
@@ -73,12 +32,15 @@ sub cloudResult()
         else
             showCloudAccount("Couldn’t sign out. Try again in a moment.")
         end if
+    else
+        emailSignInResult(action, result)
     end if
 end sub
 
 sub clearCloudAccount()
     stopMedia()
     m.top.accessKey = ""
+    m.signInEmail = ""
     m.tracks = []
     m.artists = []
     m.queue = []
