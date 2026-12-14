@@ -3723,6 +3723,8 @@ html.sj-capture #hdr-toolbar-toggle { display:none !important; visibility:hidden
 .pls-grant-table .pls-grant-name { font-size:.55rem; color:var(--text); word-break:break-all; }
 .pls-grant-table input[type=checkbox] { width:14px; height:14px; accent-color:var(--accent); }
 .pls-public-block { display:flex; flex-direction:column; gap:.45rem; margin-top:.35rem; }
+.pl-wall-desc { margin:0 0 12px; font-size:.8rem; line-height:1.5; color:var(--text-muted); overflow-wrap:anywhere; }
+.pl-wall-desc a { color:var(--accent); text-decoration:underline; }
 .pl-caps-banner { margin:0 0 12px; padding:.55rem .75rem; border:1px solid var(--border); border-radius:8px; background:color-mix(in srgb,var(--accent) 8%,var(--bg)); font-family:var(--mono); font-size:.55rem; color:var(--text); line-height:1.45; }
 .pl-shared-badge { font-size:.42rem; letter-spacing:.08em; text-transform:uppercase; color:var(--accent); border:1px solid color-mix(in srgb,var(--accent) 45%,transparent); border-radius:4px; padding:1px 5px; margin-left:.35rem; vertical-align:middle; }
 .playlist-explore-hide-shared { display:inline-flex; align-items:center; gap:.35rem; font-family:var(--mono); font-size:.5rem; color:var(--text-muted); margin:0; cursor:pointer; user-select:none; }
@@ -31953,6 +31955,17 @@ function plDetailTheadHTML() {
   '</tr>';
 }
 
+// A playlist's description, shown under its title. Escaped first, then any
+// http(s) address becomes a link, so a credit like "tracklist via <article>"
+// can point at its source without letting stored text inject markup.
+function plWallDescriptionHTML(pl) {
+  const text = String((pl && !pl._dynamic && pl.description) || '').trim();
+  if (!text) return '';
+  const html = escHtml(text).replace(/https?:\/\/[^\s<"]+[^\s<".,;:!?)']/g,
+    u => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`);
+  return `<div class="pl-wall-desc">${html}</div>`;
+}
+
 function renderPlaylistChart(error) {
   const renderAt = performance.now();
   plWallClosePop();
@@ -32063,7 +32076,7 @@ function renderPlaylistChart(error) {
     // Covers/Details, Mix, Add, Start, Add to Queue and settings stay right.
     const searchBar = searchHTML ? `<div class="pl-wall-toolbar">${searchHTML}</div>` : '';
     const exploreBack = `<button type="button" class="pl-wall-back" onclick="returnToPlaylistExplorer('playlists')">← Explore Playlists</button>`;
-    pageHTML = `<section class="pl-wall-page${miniClass}${modeClass}" style="${gridStyle}"><div class="pl-wall-header"><div class="pl-wall-header-main"><div class="pl-wall-title-row"><h2 class="pl-wall-title">${esc(playlistChartName)}</h2>${exploreBack}</div>${statsHTML}</div>${titleActions}</div>${capsBanner}${searchBar}${body}</section>`;
+    pageHTML = `<section class="pl-wall-page${miniClass}${modeClass}" style="${gridStyle}"><div class="pl-wall-header"><div class="pl-wall-header-main"><div class="pl-wall-title-row"><h2 class="pl-wall-title">${esc(playlistChartName)}</h2>${exploreBack}</div>${statsHTML}</div>${titleActions}</div>${plWallDescriptionHTML(_plObj)}${capsBanner}${searchBar}${body}</section>`;
   }
 
   main.innerHTML = pageHTML;
@@ -41551,11 +41564,14 @@ async function ddSubmitManual() {
   }
 }
 
-const SJ_APP_UPDATED_FALLBACK = '2026-11-17';
+const SJ_APP_UPDATED_FALLBACK = '2026-12-14';
 
 // ── Change Log - newest release first; each entry groups the user-facing
 // changes that shipped on that date. Update this by hand when you ship. ──
 const SJ_CHANGELOG = [
+  { date: '2026-12-14', items: [
+    'A playlist\'s description now shows under its title, with any web address as a link. New in Explore Playlists: David Berman\'s 2018 Playlist, the 16 songs he picked for Tidal a year before his death, credited to the Far Out Magazine article that published it.',
+  ] },
   { date: '2026-11-17', items: [
     'Songs now run straight into each other on a computer or an Android phone. The next song loads quietly in the last 20 seconds and starts the moment the current one ends, so albums that play as one piece, like The Pros and Cons of Hitch Hiking, no longer stop between tracks. Pressing Next in those last seconds is instant too.',
   ] },
