@@ -2539,9 +2539,29 @@ textarea.report-input { resize:vertical; }
    in the same box as the lyric window so it follows every placement rule. */
 .ytp-mf-lyr-view { position: relative; z-index: 1; }
 .ytp-mf-viz {
-  position: absolute; left: 8px; right: 8px; bottom: 0; top: var(--mf-lyr-top, 26px);
-  width: calc(100% - 16px); height: calc(100% - var(--mf-lyr-top, 26px));
+  position: absolute; left: 8px; top: var(--mf-lyr-top, 26px);
+  width: var(--mf-viz-w, calc(100% - 16px)); height: var(--mf-viz-h, calc(100% - var(--mf-lyr-top, 26px)));
   display: none; pointer-events: none; z-index: 0;
+}
+/* Full Screen: same switch and bars inside the lyrics pane. Desktop only; the
+   phone sheet keeps its Lyrics / Up Next tabs. */
+.ytp-lyr-mode-row {
+  display: flex; justify-content: center; padding: 6px 10px; flex-shrink: 0;
+  border-bottom: 1px solid var(--border); background: var(--bg-elevated);
+}
+.ytp-lyr-mode-row .ytp-mf-mode { margin-left: 0; }
+#ytp-lyr-body { position: relative; z-index: 1; }
+.ytp-lyr-viz { position: absolute; left: 10px; width: calc(100% - 20px); display: none; pointer-events: none; z-index: 0; }
+#ytp-lyrics-pane.lyr-viz-on .ytp-lyr-viz { display: block; }
+#ytp-lyrics-pane.lyr-viz-on.lyr-lines-on .ytp-lyr-viz { opacity: .25; }
+#ytp-lyrics-pane.lyr-lines-off #ytp-lyr-body { visibility: hidden; }
+#ytp-lyrics-pane.lyr-lines-off .ytp-lyr-font-ctrl,
+#ytp-lyrics-pane.lyr-lines-off .ytp-lyr-size-slider,
+#ytp-lyrics-pane.lyr-lines-off #ytp-lyr-sync-wrap { display: none !important; }
+#ytp-lyrics-pane.lyr-no-lyrics .ytp-mf-mode [data-mfmode="lyrics"],
+#ytp-lyrics-pane.lyr-no-lyrics .ytp-mf-mode [data-mfmode="both"] { display: none; }
+@media (max-width: 640px) {
+  .ytp-lyr-mode-row, .ytp-lyr-viz { display: none !important; }
 }
 .ytp-mf-lyr.mf-viz-on .ytp-mf-viz { display: block; }
 .ytp-mf-lyr.mf-viz-on.mf-lines-on .ytp-mf-viz { opacity: .3; }
@@ -10960,6 +10980,13 @@ function openYTPlayer(videoId, title, trackId, ev) {
         'oninput="sjLyricScaleInput(this.value)" aria-label="Lyric font size"><span class="large">A</span>' +
       '</label>' +
     '</div>' +
+    '<div class="ytp-lyr-mode-row" id="ytp-lyr-mode-row">' +
+      '<span class="ytp-mf-mode" role="group" aria-label="What the lyrics pane shows" onmousedown="event.stopPropagation()">' +
+        '<button type="button" data-mfmode="lyrics" onclick="ytpMfModeClick(\'lyrics\',\'fs\')" title="Show lyrics">Lyrics</button>' +
+        '<button type="button" data-mfmode="viz" onclick="ytpMfModeClick(\'viz\',\'fs\')" title="Show the visualizer">Visualizer</button>' +
+        '<button type="button" data-mfmode="both" onclick="ytpMfModeClick(\'both\',\'fs\')" title="Lyrics over the visualizer">Both</button>' +
+      '</span>' +
+    '</div>' +
     '<div id="tv-offset-row" style="display:none">' +
       '<span class="tv-offset-lbl">Lyrics start</span>' +
       '<button class="tv-offset-btn" onclick="tvNudgeOffset(-0.5)" title="Lines run half a second earlier">−</button>' +
@@ -10970,6 +10997,7 @@ function openYTPlayer(videoId, title, trackId, ev) {
       '<button class="tv-offset-btn tv-offset-save" onclick="tvSaveOffset()">Save</button>' +
       '<span id="tv-offset-status"></span>' +
     '</div>' +
+    '<canvas class="ytp-lyr-viz" id="ytp-lyr-viz" aria-hidden="true"></canvas>' +
     '<div id="ytp-lyr-body" style="flex:1;overflow-y:auto;padding:12px 14px;scrollbar-width:thin;scrollbar-color:var(--border) transparent" onwheel="lyrScrollHold()" ontouchmove="lyrScrollHold()">' +
       '<div id="ytp-lyr-text" class="sc-lyrics-ph">No track playing.</div>' +
     '</div>' +
@@ -14332,12 +14360,12 @@ async function ytpAutoOpenFullscreenLyrics() {
   }
   const hasLyrics = await ytpTrackHasLyrics(trackId);
   if (!_ytpFs || !ytPlayerEl || (ytQueue[ytQueueIdx]?.trackId || nowPlayingTrackId) !== trackId) return;
-  if (hasLyrics) {
+  if (hasLyrics || (_mfVizFill && !ytpIsMob())) {
     if (!_ytpLyricsOpen) {
       _ytpFsAutoLyrics = true;
       ytpToggleLyrics(true);
     }
-    if (ytpIsMob() && !_ytpMobTabUserSet && _ytpMobTab !== 'lyrics') ytpMobSetTab('lyrics', false);
+    if (hasLyrics && ytpIsMob() && !_ytpMobTabUserSet && _ytpMobTab !== 'lyrics') ytpMobSetTab('lyrics', false);
   } else if (ytpIsMob() && !_ytpMobTabUserSet && _ytpMobTab === 'lyrics') {
     ytpMobSetTab('playlist', false);
   }
@@ -15067,8 +15095,10 @@ try {
   if (localStorage.getItem('sj_mf_viz_fill') === '0') _mfVizFill = false;
 } catch (e) {}
 
-function ytpMfModeClick(mode) {
-  const hasSync = !!(nowPlayingTrackId && syncedLyricsCache[nowPlayingTrackId]);
+function ytpMfModeClick(mode, scope) {
+  const hasSync = scope === 'fs'
+    ? ytpLyrHasWords(_ytpCurrentTrackId)
+    : !!(nowPlayingTrackId && syncedLyricsCache[nowPlayingTrackId]);
   if (hasSync) {
     _mfVizMode = mode;
     try { localStorage.setItem('sj_mf_viz_mode', mode); } catch (e) {}
@@ -15079,6 +15109,40 @@ function ytpMfModeClick(mode) {
   // A click is a user gesture: the one moment a suspended AudioContext may start.
   try { if (_mfVizCtx && _mfVizCtx.state === 'suspended') _mfVizCtx.resume(); } catch (e) {}
   ytpMfApplyLyricStrip();
+  ytpLyrApplyViz();
+}
+
+// Full Screen counts plain lyrics as words too; the dock only scrolls synced
+// ones. Unknown (still loading) reads as words so nothing flashes.
+function ytpLyrHasWords(id) {
+  if (!id || lyricsCache[id] === undefined) return true;
+  return !!(lyricsCache[id] || (syncedLyricsCache[id] && syncedLyricsCache[id].length));
+}
+
+function sjVizPaintModeBtns(root, words) {
+  root.querySelectorAll('.ytp-mf-mode [data-mfmode]').forEach(b => {
+    const m = b.dataset.mfmode;
+    const on = words ? m === _mfVizMode : (m === 'viz' && _mfVizFill);
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (m === 'viz') b.title = words ? 'Show the visualizer' : (_mfVizFill ? 'Turn the visualizer off' : 'Turn the visualizer on');
+  });
+}
+
+function ytpLyrApplyViz() {
+  const pane = document.getElementById('ytp-lyrics-pane');
+  if (!pane) return;
+  const mob = ytpIsMob();
+  const words = ytpLyrHasWords(_ytpCurrentTrackId);
+  // No words and the visualizer off: the old "not in database" line shows.
+  const linesOn = mob || (words ? _mfVizMode !== 'viz' : !_mfVizFill);
+  const vizOn = !mob && (words ? _mfVizMode !== 'lyrics' : _mfVizFill);
+  pane.classList.toggle('lyr-no-lyrics', !words);
+  pane.classList.toggle('lyr-lines-on', linesOn);
+  pane.classList.toggle('lyr-lines-off', !linesOn);
+  pane.classList.toggle('lyr-viz-on', vizOn);
+  sjVizPaintModeBtns(pane, words);
+  ytpMfVizSync();
 }
 
 function ytpMfToggleLyricStrip() {
@@ -15190,6 +15254,7 @@ function ytpMfPlaceLyrics() {
         ytpMfPaintLyrics(_lyrSyncActiveIdx);
       }
     }
+    ytpMfFitViz(dock, pane);
   });
   // Small dock and phones keep the plain centred rule: there is no second
   // column to avoid, and the handle is the thing to sit under.
@@ -15258,6 +15323,28 @@ function ytpMfPlaceLyrics() {
   dock.classList.add('dock-lyr-fit');
 }
 
+// The lyric lane stops short of the transport column, but the transport only
+// fills the bottom of that column. On a grown dock the bars carry on to the
+// right edge, cut off a little above the topmost control, so the space over
+// the buttons is used. A short dock (controls take most of the height) keeps
+// the plain lane.
+function ytpMfFitViz(dock, pane) {
+  pane.style.removeProperty('--mf-viz-w');
+  pane.style.removeProperty('--mf-viz-h');
+  if (ytpIsMob() || !dock.classList.contains('dock-grown')) return;
+  const controls = dock.querySelector('.ytp-mf-right');
+  const cr = controls && controls.getBoundingClientRect();
+  if (!cr || !cr.height) return;
+  const pr = pane.getBoundingClientRect(), dr = dock.getBoundingClientRect();
+  const top = pr.top + (parseFloat(pane.style.getPropertyValue('--mf-lyr-top')) || 26);
+  const bottom = Math.min(pr.bottom, cr.top - 12);
+  const left = pr.left + 8, right = dr.right - 16;
+  if (right <= pr.right - 8) return;
+  if (bottom - top < Math.max(60, (pr.bottom - top) * 0.55)) return;
+  pane.style.setProperty('--mf-viz-w', Math.round(right - left) + 'px');
+  pane.style.setProperty('--mf-viz-h', Math.round(bottom - top) + 'px');
+}
+
 // Highlight the sung line and slide the stack so it sits in its slot.
 function ytpMfPaintLyrics(idx) {
   const track = document.getElementById('ytp-mf-lyr-track');
@@ -15293,13 +15380,7 @@ function ytpMfApplyLyricStrip() {
     pane.classList.toggle('mf-lines-on', linesOn);
     pane.classList.toggle('mf-lines-off', !linesOn);
     pane.classList.toggle('mf-viz-on', vizOn);
-    pane.querySelectorAll('.ytp-mf-mode [data-mfmode]').forEach(b => {
-      const m = b.dataset.mfmode;
-      const on = hasSync ? m === _mfVizMode : (m === 'viz' && _mfVizFill);
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      if (m === 'viz') b.title = hasSync ? 'Show the visualizer' : (_mfVizFill ? 'Turn the visualizer off' : 'Turn the visualizer on');
-    });
+    sjVizPaintModeBtns(pane, hasSync);
   }
   const rowWas = fontRow ? fontRow.classList.contains('show') : false;
   if (fontRow) fontRow.classList.toggle('show', visible);
@@ -15335,9 +15416,17 @@ let _mfVizStream = null, _mfVizStreamEl = null, _mfVizTrackId = '';
 let _mfVizDeadSrc = '', _mfVizSilentSince = 0, _mfVizOff = false;
 let _mfVizLevels = new Float32Array(0), _mfVizEnergy = 0, _mfVizT = 0, _mfVizLast = 0;
 
+function sjVizCanvases() {
+  const out = [];
+  const dock = document.getElementById('ytp-mf-lyrics-pane');
+  if (dock && dock.classList.contains('show') && dock.classList.contains('mf-viz-on')) out.push(document.getElementById('ytp-mf-viz'));
+  const fs = document.getElementById('ytp-lyrics-pane');
+  if (fs && fs.style.display !== 'none' && fs.classList.contains('lyr-viz-on')) out.push(document.getElementById('ytp-lyr-viz'));
+  return out.filter(Boolean);
+}
+
 function ytpMfVizSync() {
-  const pane = document.getElementById('ytp-mf-lyrics-pane');
-  const on = !!pane && pane.classList.contains('show') && pane.classList.contains('mf-viz-on');
+  const on = sjVizCanvases().length > 0;
   if (on && !_mfVizRaf) { _mfVizLast = 0; _mfVizRaf = requestAnimationFrame(ytpMfVizFrame); }
   if (!on && _mfVizRaf) { cancelAnimationFrame(_mfVizRaf); _mfVizRaf = 0; }
 }
@@ -15379,12 +15468,40 @@ function ytpMfVizAnalyser(el) {
 
 function ytpMfVizFrame(now) {
   _mfVizRaf = 0;
-  const pane = document.getElementById('ytp-mf-lyrics-pane');
-  const cv = document.getElementById('ytp-mf-viz');
-  if (!pane || !cv || !pane.classList.contains('show') || !pane.classList.contains('mf-viz-on')) return;
+  const list = sjVizCanvases();
+  if (!list.length) return;
   _mfVizRaf = requestAnimationFrame(ytpMfVizFrame);
   const dt = _mfVizLast ? Math.min(0.1, (now - _mfVizLast) / 1000) : 0.016;
   _mfVizLast = now;
+  const playing = typeof ytpIsPlaying === 'function' ? ytpIsPlaying() : false;
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  _mfVizT += dt * (reduce ? 0.25 : 1);
+  _mfVizEnergy += ((playing ? 1 : 0) - _mfVizEnergy) * Math.min(1, dt * (playing ? 3 : 1.6));
+
+  // One read of the audio per frame, shared by every canvas.
+  const el = (_taBgActive && _taAudioEl) ? _taAudioEl : null;
+  const an = playing && !reduce ? ytpMfVizAnalyser(el) : null;
+  let real = false;
+  if (an) {
+    an.getByteFrequencyData(_mfVizBins);
+    let sum = 0;
+    for (let k = 0; k < _mfVizBins.length; k++) sum += _mfVizBins[k];
+    if (sum > 0) { real = true; _mfVizSilentSince = 0; }
+    else if (!_mfVizSilentSince) _mfVizSilentSince = now;
+    // Three seconds of pure zeros while playing: the browser is handing us a
+    // muted copy (cross-origin file). Stop asking for this source.
+    else if (now - _mfVizSilentSince > 3000) { _mfVizDeadSrc = el.currentSrc; _mfVizSilentSince = 0; }
+  }
+  list.forEach(cv => sjVizDraw(cv, dt, real));
+}
+
+function sjVizDraw(cv, dt, real) {
+  // The Full Screen canvas covers the lyric body, whose top moves with the
+  // header rows above it.
+  if (cv.id === 'ytp-lyr-viz') {
+    const body = document.getElementById('ytp-lyr-body');
+    if (body) { cv.style.top = body.offsetTop + 'px'; cv.style.height = body.offsetHeight + 'px'; }
+  }
   const w = cv.clientWidth, h = cv.clientHeight;
   if (!w || !h) return;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -15394,38 +15511,21 @@ function ytpMfVizFrame(now) {
   const ctx = cv.getContext('2d');
   if (!ctx) return;
 
-  const n = Math.max(16, Math.min(72, Math.floor(w / 9)));
-  if (_mfVizLevels.length !== n) _mfVizLevels = new Float32Array(n);
-  const playing = typeof ytpIsPlaying === 'function' ? ytpIsPlaying() : false;
-  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  _mfVizT += dt * (reduce ? 0.25 : 1);
-
-  // Target height per bar, 0..1.
+  const n = Math.max(16, Math.min(96, Math.floor(w / 9)));
+  if (!cv._sjLv || cv._sjLv.length !== n) cv._sjLv = new Float32Array(n);
+  const lv = cv._sjLv;
   const target = new Float32Array(n);
-  const el = (_taBgActive && _taAudioEl) ? _taAudioEl : null;
-  const an = playing && !reduce ? ytpMfVizAnalyser(el) : null;
-  let real = false;
-  if (an) {
-    an.getByteFrequencyData(_mfVizBins);
+  if (real) {
     // Log-spaced bands over the musical range; the top bins are mostly air.
     const bins = _mfVizBins, usable = Math.floor(bins.length * 0.7);
-    let sum = 0;
     for (let i = 0; i < n; i++) {
       const a = Math.floor(Math.pow(usable, i / n)), b = Math.max(a + 1, Math.floor(Math.pow(usable, (i + 1) / n)));
       let m = 0;
       for (let k = a; k < b && k < usable; k++) m = Math.max(m, bins[k]);
       target[i] = Math.pow(m / 255, 1.4);
-      sum += m;
     }
-    if (sum > 0) { real = true; _mfVizSilentSince = 0; }
-    else if (!_mfVizSilentSince) _mfVizSilentSince = now;
-    // Three seconds of pure zeros while playing: the browser is handing us a
-    // muted copy (cross-origin file). Stop asking for this source.
-    else if (now - _mfVizSilentSince > 3000) { _mfVizDeadSrc = el.currentSrc; _mfVizSilentSince = 0; }
-  }
-  if (!real) {
+  } else {
     // Generated: a slow swell with a soft pulse, shaped low-heavy like music.
-    _mfVizEnergy += ((playing ? 1 : 0) - _mfVizEnergy) * Math.min(1, dt * (playing ? 3 : 1.6));
     const t = _mfVizT;
     const pulse = 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 1.05), 3);
     for (let i = 0; i < n; i++) {
@@ -15438,17 +15538,16 @@ function ytpMfVizFrame(now) {
 
   // Rise quickly, fall slowly; an idle floor so a paused song still shows a line.
   for (let i = 0; i < n; i++) {
-    const cur = _mfVizLevels[i], tg = target[i];
-    _mfVizLevels[i] = tg > cur ? cur + (tg - cur) * Math.min(1, dt * 18) : cur + (tg - cur) * Math.min(1, dt * 5);
+    const cur = lv[i], tg = target[i];
+    lv[i] = tg > cur ? cur + (tg - cur) * Math.min(1, dt * 18) : cur + (tg - cur) * Math.min(1, dt * 5);
   }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const accent = getComputedStyle(pane).getPropertyValue('--accent').trim() || '#ff6b35';
+  ctx.fillStyle = getComputedStyle(cv).getPropertyValue('--accent').trim() || '#ff6b35';
   const gap = 3, bw = Math.max(2, (w - gap * (n - 1)) / n), mid = h / 2;
-  ctx.fillStyle = accent;
   for (let i = 0; i < n; i++) {
-    const v = Math.max(0.04, _mfVizLevels[i]);
+    const v = Math.max(0.04, lv[i]);
     const bh = Math.max(2, v * (h - 4));
     const x = i * (bw + gap);
     ctx.globalAlpha = 0.35 + 0.65 * v;
@@ -20387,6 +20486,7 @@ function ytpToggleLyrics(open, opts) {
       _ytpContainerEl.style.left = (curLeft + lyrW) + 'px';
     }
   }
+  ytpLyrApplyViz();
 }
 
 // The player's lyric pane can be in Edit mode when the song changes. The edit
@@ -20430,6 +20530,7 @@ async function ytpUpdateLyricsView(trackId) {
   const textEl  = document.getElementById('ytp-lyr-text');
   if (!textEl) return;
   _ytpCurrentTrackId = trackId;
+  ytpLyrApplyViz();
   const track = findTrackById(trackId);
   if (titleEl && track) titleEl.textContent = track.name || 'Lyrics';
   const btnsEl = document.getElementById('ytp-lyr-btns');
@@ -26443,6 +26544,7 @@ async function fetchSyncedLyrics(trackId) {
 async function ytpApplySync(trackId) {
   const sync = await fetchSyncedLyrics(trackId);
   if (_ytpCurrentTrackId !== trackId) return; // user moved on while we fetched
+  ytpLyrApplyViz();
   const wrap = document.getElementById('ytp-lyr-sync-wrap');
   const chk  = document.getElementById('ytp-lyr-sync-chk');
   if (wrap) wrap.style.display = sync ? 'flex' : 'none';
