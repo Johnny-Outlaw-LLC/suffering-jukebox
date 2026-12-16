@@ -15415,6 +15415,8 @@ let _mfVizCtx = null, _mfVizAn = null, _mfVizSrc = null, _mfVizBins = null;
 let _mfVizStream = null, _mfVizStreamEl = null, _mfVizTrackId = '';
 let _mfVizDeadSrc = '', _mfVizSilentSince = 0, _mfVizOff = false;
 let _mfVizLevels = new Float32Array(0), _mfVizEnergy = 0, _mfVizT = 0, _mfVizLast = 0, _mfVizPeak = 0.5;
+let _mfVizWave = null, _mfVizBeat = 0, _mfVizBassAvg = 0, _mfVizLastBeat = 0, _mfVizFitAt = 0;
+let _mfVizPal = null, _mfVizPalSrc = '';
 
 function sjVizCanvases() {
   const out = [];
@@ -15444,7 +15446,10 @@ function ytpMfVizAnalyser(el) {
       _mfVizAn = _mfVizCtx.createAnalyser();
       _mfVizAn.fftSize = 2048;              // ~23 Hz a bin, so bass bars are not one shared bin
       _mfVizAn.smoothingTimeConstant = 0.45; // quick enough to show a kick drum
+      _mfVizAn.minDecibels = -90;            // wider than the default -100..-30, so a
+      _mfVizAn.maxDecibels = -12;            // loud bass line does not pin every bar at the top
       _mfVizBins = new Uint8Array(_mfVizAn.frequencyBinCount);
+      _mfVizWave = new Uint8Array(_mfVizAn.fftSize);
     }
     if (_mfVizCtx.state === 'suspended') { _mfVizCtx.resume().catch(() => {}); return null; }
     if (_mfVizStreamEl !== el) { _mfVizStream = el.captureStream(); _mfVizStreamEl = el; _mfVizTrackId = ''; }
@@ -15486,16 +15491,37 @@ function ytpMfVizFrame(now) {
     an.getByteFrequencyData(_mfVizBins);
     let sum = 0;
     for (let k = 0; k < _mfVizBins.length; k++) sum += _mfVizBins[k];
-    if (sum > 0) { real = true; _mfVizSilentSince = 0; }
+    if (sum > 0) {
+      real = true; _mfVizSilentSince = 0;
+      // Kick drum: energy under 150 Hz jumping clear of its own recent average.
+      const binHz = _mfVizCtx.sampleRate / an.fftSize, kb = Math.max(2, Math.round(150 / binHz));
+      let bass = 0;
+      for (let k = 1; k <= kb; k++) bass += _mfVizBins[k];
+      bass /= kb * 255;
+      if (bass > _mfVizBassAvg * 1.1 + 0.025 && bass > 0.25 && now - _mfVizLastBeat > 230) { _mfVizBeat = 1; _mfVizLastBeat = now; }
+      _mfVizBassAvg += (bass - _mfVizBassAvg) * Math.min(1, dt * 2.5);
+      an.getByteTimeDomainData(_mfVizWave);
+    }
+    // Three seconds of pure zeros while playing a file loaded without CORS: the
+    // browser is handing us a muted copy. Stop asking for this source. A CORS
+    // load is never muted, so its zeros are a quiet intro or a seek still
+    // buffering, and must not switch the song to generated bars for good.
+    else if (el.crossOrigin || el.seeking || el.readyState < 3) _mfVizSilentSince = 0;
     else if (!_mfVizSilentSince) _mfVizSilentSince = now;
-    // Three seconds of pure zeros while playing: the browser is handing us a
-    // muted copy (cross-origin file). Stop asking for this source.
     else if (now - _mfVizSilentSince > 3000) { _mfVizDeadSrc = el.currentSrc; _mfVizSilentSince = 0; }
   }
-  list.forEach(cv => sjVizDraw(cv, dt, real));
+  _mfVizBeat = Math.max(0, _mfVizBeat - dt * 3.2);
+  // The dock's lane changes size without telling us (drag, playlist panel,
+  // window resize), so re-measure the reach over the controls now and then.
+  if (now - _mfVizFitAt > 500 && list.some(c => c.id === 'ytp-mf-viz')) {
+    _mfVizFitAt = now;
+    const dock = document.getElementById('ytp-mini-footer'), pane = document.getElementById('ytp-mf-lyrics-pane');
+    if (dock && pane) ytpMfFitViz(dock, pane);
+  }
+  list.forEach(cv => sjVizDraw(cv, dt, real, real ? _mfVizWave : null));
 }
 
-function sjVizDraw(cv, dt, real) {
+function sjVizDraw(cv, dt, real, wave) {
   // The Full Screen canvas covers the lyric body, whose top moves with the
   // header rows above it.
   if (cv.id === 'ytp-lyr-viz') {
@@ -15511,7 +15537,7 @@ function sjVizDraw(cv, dt, real) {
   const ctx = cv.getContext('2d');
   if (!ctx) return;
 
-  const n = Math.max(16, Math.min(96, Math.floor(w / 9)));
+  const n = Math.max(16, Math.min(80, Math.floor(w / 11)));
   if (!cv._sjLv || cv._sjLv.length !== n) cv._sjLv = new Float32Array(n);
   const lv = cv._sjLv;
   const target = new Float32Array(n);
@@ -15559,21 +15585,157 @@ function sjVizDraw(cv, dt, real) {
     lv[i] = tg > cur ? cur + (tg - cur) * Math.min(1, dt * (real ? 30 : 18)) : cur + (tg - cur) * Math.min(1, dt * (real ? 9 : 5));
   }
 
+  // Peak markers hang for a moment and then drop, so the eye can follow the
+  // rhythm after the bar itself has fallen.
+  if (!cv._sjPk || cv._sjPk.length !== n) { cv._sjPk = new Float32Array(n); cv._sjPv = new Float32Array(n); }
+  const pk = cv._sjPk, pv = cv._sjPv;
+  for (let i = 0; i < n; i++) {
+    if (lv[i] >= pk[i]) { pk[i] = lv[i]; pv[i] = -0.25; }
+    else { pv[i] += dt * 2.2; if (pv[i] > 0) pk[i] = Math.max(lv[i], pk[i] - pv[i] * dt); }
+  }
+
+  const [c1, c2, c3] = sjVizPalette(cv);
+  const beat = _mfVizBeat;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = getComputedStyle(cv).getPropertyValue('--accent').trim() || '#ff6b35';
-  const gap = 3, bw = Math.max(2, (w - gap * (n - 1)) / n), mid = h / 2;
-  for (let i = 0; i < n; i++) {
-    const v = Math.max(0.04, lv[i]);
-    const bh = Math.max(2, v * (h - 4));
-    const x = i * (bw + gap);
-    ctx.globalAlpha = 0.35 + 0.65 * v;
-    const y = mid - bh / 2, r = Math.min(bw / 2, 3);
-    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x, y, bw, bh, r); ctx.fill(); }
-    else ctx.fillRect(x, y, bw, bh);
+  const base = Math.round(h * 0.8), room = base - 8;
+
+  // Kick drum bloom, low behind the bass end.
+  if (beat > 0.02) {
+    const g = ctx.createRadialGradient(w * 0.15, base, 0, w * 0.15, base, Math.max(w, h) * 0.7);
+    g.addColorStop(0, sjVizRgba(c1, 0.3 * beat));
+    g.addColorStop(1, sjVizRgba(c1, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
   }
+
+  // The song's actual waveform, faint, behind the bars.
+  if (wave) {
+    let pkw = 0.05;
+    for (let k = 0; k < wave.length; k += 4) pkw = Math.max(pkw, Math.abs(wave[k] - 128) / 128);
+    const amp = room * 0.42 * Math.min(1, 0.85 / pkw), cy = base * 0.5, step = wave.length / w;
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 2) {
+      const y = cy + ((wave[Math.min(wave.length - 1, Math.floor(x * step))] - 128) / 128) * amp;
+      if (x) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    }
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = sjVizRgba(c3, 0.18 + 0.3 * beat);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  const gap = 4, bw = Math.max(2, (w - gap * (n - 1)) / n), r = Math.min(bw / 2, 3);
+  const across = ctx.createLinearGradient(0, 0, w, 0);
+  across.addColorStop(0, sjVizRgba(c1, 1));
+  across.addColorStop(1, sjVizRgba(c2, 1));
+  ctx.fillStyle = across;
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(0.03, lv[i]);
+    const bh = Math.max(2, v * room), x = i * (bw + gap);
+    ctx.globalAlpha = Math.min(1, 0.45 + 0.55 * v + 0.15 * beat);
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x, base - bh, bw, bh, [r, r, 1, 1]); ctx.fill(); }
+    else ctx.fillRect(x, base - bh, bw, bh);
+  }
+
+  // A floor reflection, fading down.
+  const refl = ctx.createLinearGradient(0, base + 3, 0, h);
+  refl.addColorStop(0, sjVizRgba(c1, 0.28));
+  refl.addColorStop(1, sjVizRgba(c2, 0));
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = refl;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) ctx.rect(i * (bw + gap), base + 3, bw, Math.min(h - base - 3, Math.max(1, lv[i] * room * 0.35)));
+  ctx.fill();
+
+  // Peak caps.
+  ctx.fillStyle = sjVizRgba(c3, 0.95);
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) {
+    if (pk[i] < 0.05) continue;
+    ctx.rect(i * (bw + gap), base - Math.max(2, pk[i] * room) - 5, bw, 2);
+  }
+  ctx.fill();
   ctx.globalAlpha = 1;
 }
+
+// Colour for the visualizer: taken from the playing song's artwork, so each
+// record gets its own bars. Falls back to the site accent when the art can't be
+// read (no CORS on the image host) or is black and white.
+function sjVizRgba(c, a) { return 'rgba(' + (c[0] | 0) + ',' + (c[1] | 0) + ',' + (c[2] | 0) + ',' + a + ')'; }
+function sjVizMix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+function sjVizParse(s) {
+  s = (s || '').trim();
+  let m = /^#([0-9a-f]{3})$/i.exec(s);
+  if (m) return m[1].split('').map(h => parseInt(h + h, 16));
+  m = /^#([0-9a-f]{6})$/i.exec(s);
+  if (m) return [0, 2, 4].map(k => parseInt(m[1].slice(k, k + 2), 16));
+  m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i.exec(s);
+  if (m) return [+m[1], +m[2], +m[3]];
+  return [255, 107, 53];
+}
+function sjVizHsl(c) {
+  const r = c[0] / 255, g = c[1] / 255, b = c[2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+  const h = mx === r ? ((g - b) / d + (g < b ? 6 : 0)) : mx === g ? ((b - r) / d + 2) : ((r - g) / d + 4);
+  return [h / 6, s, l];
+}
+function sjVizFromHsl(h, s, l) {
+  const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return 255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))); };
+  return [f(0), f(8), f(4)];
+}
+// Bright enough to read on the black dock, whatever the cover looked like.
+function sjVizLift(c) { const [h, s, l] = sjVizHsl(c); return sjVizFromHsl(h, Math.max(0.45, Math.min(0.85, s * 1.6)), Math.min(0.7, Math.max(0.56, l))); }
+function sjVizPick(d) {
+  const B = 12, wt = new Float32Array(B), sum = Array.from({ length: B }, () => [0, 0, 0]);
+  for (let p = 0; p < d.length; p += 4) {
+    if (d[p + 3] < 128) continue;
+    const c = [d[p], d[p + 1], d[p + 2]], [h, s, l] = sjVizHsl(c);
+    if (l < 0.08 || l > 0.95 || s < 0.06) continue;
+    const k = Math.floor(h * B) % B, ww = s * (1 - Math.abs(l - 0.5));
+    wt[k] += ww; sum[k][0] += c[0] * ww; sum[k][1] += c[1] * ww; sum[k][2] += c[2] * ww;
+  }
+  const order = [...wt.keys()].sort((a, b) => wt[b] - wt[a]);
+  const top = order[0];
+  if (wt[top] < 3) return null;   // black and white art: keep the accent
+  const avg = k => sum[k].map(v => v / wt[k]);
+  const c1 = sjVizLift(avg(top));
+  const sec = order.find(k => k !== top && wt[k] >= wt[top] * 0.2 && Math.min(Math.abs(k - top), B - Math.abs(k - top)) >= 2);
+  const c2 = sec != null ? sjVizLift(avg(sec)) : sjVizMix(c1, [255, 255, 255], 0.4);
+  return [c1, c2, sjVizMix(c2, [255, 255, 255], 0.6)];
+}
+function sjVizArtSrc() {
+  const it = (typeof ytQueue !== 'undefined' && ytQueue) ? ytQueue[ytQueueIdx] : null;
+  const meta = it && it.trackId && typeof ytpTrackMeta === 'function' ? ytpTrackMeta(it.trackId, it.title) : null;
+  if (meta && meta.artwork && meta.artwork !== '/favicon.png') return meta.artwork;
+  if (it && it.videoId) return 'https://i.ytimg.com/vi/' + it.videoId + '/hqdefault.jpg';
+  return '';
+}
+function sjVizPalette(cv) {
+  const src = sjVizArtSrc();
+  if (src !== _mfVizPalSrc) {
+    _mfVizPalSrc = src; _mfVizPal = null;
+    if (src) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (_mfVizPalSrc !== src) return;
+        try {
+          const c = document.createElement('canvas'); c.width = c.height = 32;
+          const x = c.getContext('2d', { willReadFrequently: true });
+          x.drawImage(img, 0, 0, 32, 32);
+          _mfVizPal = sjVizPick(x.getImageData(0, 0, 32, 32).data);
+        } catch (e) { /* tainted: keep the accent */ }
+      };
+      img.src = src;
+    }
+  }
+  if (_mfVizPal) return _mfVizPal;
+  const a = sjVizParse(getComputedStyle(cv).getPropertyValue('--accent'));
+  return [a, sjVizMix(a, [255, 214, 170], 0.35), sjVizMix(a, [255, 255, 255], 0.6)];
+}
+
 
 // Fetches LRC for the current track (cached) and shows the lyric strip when ready.
 function ytpMfRefreshLyricBtn(trackId) {
