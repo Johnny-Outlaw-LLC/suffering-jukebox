@@ -15414,7 +15414,7 @@ let _mfVizRaf = 0;
 let _mfVizCtx = null, _mfVizAn = null, _mfVizSrc = null, _mfVizBins = null;
 let _mfVizStream = null, _mfVizStreamEl = null, _mfVizTrackId = '';
 let _mfVizDeadSrc = '', _mfVizSilentSince = 0, _mfVizOff = false;
-let _mfVizLevels = new Float32Array(0), _mfVizEnergy = 0, _mfVizT = 0, _mfVizLast = 0;
+let _mfVizLevels = new Float32Array(0), _mfVizEnergy = 0, _mfVizT = 0, _mfVizLast = 0, _mfVizPeak = 0.5;
 
 function sjVizCanvases() {
   const out = [];
@@ -15442,8 +15442,8 @@ function ytpMfVizAnalyser(el) {
       if (!AC) { _mfVizOff = true; return null; }
       _mfVizCtx = new AC();
       _mfVizAn = _mfVizCtx.createAnalyser();
-      _mfVizAn.fftSize = 512;
-      _mfVizAn.smoothingTimeConstant = 0.72;
+      _mfVizAn.fftSize = 2048;              // ~23 Hz a bin, so bass bars are not one shared bin
+      _mfVizAn.smoothingTimeConstant = 0.45; // quick enough to show a kick drum
       _mfVizBins = new Uint8Array(_mfVizAn.frequencyBinCount);
     }
     if (_mfVizCtx.state === 'suspended') { _mfVizCtx.resume().catch(() => {}); return null; }
@@ -15516,14 +15516,31 @@ function sjVizDraw(cv, dt, real) {
   const lv = cv._sjLv;
   const target = new Float32Array(n);
   if (real) {
-    // Log-spaced bands over the musical range; the top bins are mostly air.
-    const bins = _mfVizBins, usable = Math.floor(bins.length * 0.7);
+    // Log-spaced bands from 40 Hz to 14 kHz. A band narrower than one bin reads
+    // between the two nearest bins instead of repeating the same one. Higher
+    // bands get a little lift, because cymbals and voices carry less energy
+    // than bass and would otherwise sit flat.
+    const bins = _mfVizBins;
+    const binHz = (_mfVizCtx ? _mfVizCtx.sampleRate : 48000) / (_mfVizAn ? _mfVizAn.fftSize : 2048);
+    const lo = 40, hi = 14000, last = bins.length - 1;
+    const at = f => {
+      const x = Math.min(last, Math.max(0, f / binHz)), k = Math.floor(x), fr = x - k;
+      return bins[k] * (1 - fr) + bins[Math.min(last, k + 1)] * fr;
+    };
     for (let i = 0; i < n; i++) {
-      const a = Math.floor(Math.pow(usable, i / n)), b = Math.max(a + 1, Math.floor(Math.pow(usable, (i + 1) / n)));
+      const fa = lo * Math.pow(hi / lo, i / n), fb = lo * Math.pow(hi / lo, (i + 1) / n);
+      const ka = Math.ceil(fa / binHz), kb = Math.floor(fb / binHz);
       let m = 0;
-      for (let k = a; k < b && k < usable; k++) m = Math.max(m, bins[k]);
-      target[i] = Math.pow(m / 255, 1.4);
+      if (kb - ka >= 1) { for (let k = ka; k <= kb && k <= last; k++) m = Math.max(m, bins[k]); }
+      else m = at((fa + fb) / 2);
+      target[i] = Math.min(1, (m / 255) * (1 + 0.6 * (i / n)));
     }
+    // Slow automatic gain: quiet masters and loud ones both use the height.
+    let peak = 0;
+    for (let i = 0; i < n; i++) peak = Math.max(peak, target[i]);
+    _mfVizPeak = Math.max(peak, _mfVizPeak - dt * 0.15);
+    const gain = 1 / Math.max(0.35, _mfVizPeak);
+    for (let i = 0; i < n; i++) target[i] = Math.pow(Math.min(1, target[i] * gain), 1.6);
   } else {
     // Generated: a slow swell with a soft pulse, shaped low-heavy like music.
     const t = _mfVizT;
@@ -15539,7 +15556,7 @@ function sjVizDraw(cv, dt, real) {
   // Rise quickly, fall slowly; an idle floor so a paused song still shows a line.
   for (let i = 0; i < n; i++) {
     const cur = lv[i], tg = target[i];
-    lv[i] = tg > cur ? cur + (tg - cur) * Math.min(1, dt * 18) : cur + (tg - cur) * Math.min(1, dt * 5);
+    lv[i] = tg > cur ? cur + (tg - cur) * Math.min(1, dt * (real ? 30 : 18)) : cur + (tg - cur) * Math.min(1, dt * (real ? 9 : 5));
   }
 
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -17893,9 +17910,52 @@ function taTrackAudio(trackId) {
   return null;
 }
 
+// The visualizer can only read audio the browser has fetched in CORS mode;
+// anything else hands the analyser silence. The B2 bucket answers CORS for
+// all three surfaces, so on a desktop Chromium browser (the only place the
+// analyser runs) uploaded audio is fetched with crossorigin="anonymous".
+// Phones, Safari, Firefox and the native app keep the old request mode,
+// because they never analyse anything and the iPhone app's origin is not one
+// B2 accepts.
+let _mfVizCorsBroken = false;
+function sjVizCorsOk() {
+  if (_mfVizCorsBroken) return false;
+  if (typeof HTMLMediaElement === 'undefined' || typeof HTMLMediaElement.prototype.captureStream !== 'function') return false;
+  if (/firefox/i.test(navigator.userAgent)) return false;
+  if (typeof taIsMobileDevice === 'function' && taIsMobileDevice()) return false;
+  try { if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) return false; } catch (e) {}
+  return true;
+}
+
+// A source that does not answer CORS (a host we have not listed, a redirect
+// through another of our sites) fails outright in CORS mode where it would
+// have played before. Catch that first, stop the play paths from treating it
+// as a dead file, and load the same URL again the old way. The visualizer then
+// falls back to generated bars for the rest of the session.
+function sjVizCorsRetry(e) {
+  const a = e.currentTarget;
+  if (!a || !a.hasAttribute('crossorigin')) return;
+  const url = a.currentSrc || a.src;
+  _mfVizCorsBroken = true;
+  a.removeAttribute('crossorigin');
+  if (_taPreloadEl) _taPreloadEl.removeAttribute('crossorigin');
+  if (!url || /^(data|blob):/.test(url)) return;
+  e.stopImmediatePropagation();
+  const pos = a.currentTime || 0;
+  const resume = _taBgActive && _ytUserWantsPlay;
+  if (pos > 0.5) a.addEventListener('loadedmetadata', () => { try { a.currentTime = pos; } catch (_) {} }, { once: true });
+  a.src = url;
+  a.load();
+  if (resume) a.play().catch(() => {});
+}
+
 function taEnsureAudioEl() {
   if (_taAudioEl) return _taAudioEl;
   _taAudioEl = document.createElement('audio');
+  // First listener on purpose: it can retry a CORS load before the play paths
+  // see the error. See sjVizCorsRetry.
+  _taAudioEl.addEventListener('error', sjVizCorsRetry);
+  if (sjVizCorsOk()) _taAudioEl.crossOrigin = 'anonymous';
   _taAudioEl.id = 'ta-bg-audio';
   _taAudioEl.preload = 'auto';
   _taAudioEl.setAttribute('playsinline', '');
@@ -19127,6 +19187,8 @@ function taPreloadNextBg() {
   try {
     if (!_taPreloadEl) {
       _taPreloadEl = document.createElement('audio');
+      // Same request mode as the player, so the warmed copy is the one it uses.
+      if (sjVizCorsOk()) _taPreloadEl.crossOrigin = 'anonymous';
       _taPreloadEl.id = 'ta-bg-preload';
       _taPreloadEl.preload = 'auto';
       _taPreloadEl.setAttribute('playsinline', '');
