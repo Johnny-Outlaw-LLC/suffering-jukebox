@@ -2534,6 +2534,37 @@ textarea.report-input { resize:vertical; }
 }
 .ytp-mf-lyr-line.on { color: var(--accent); opacity: 1; }
 .ytp-mf-lyr-empty { font-size: .55rem; color: var(--text-muted); opacity: .6; text-align: center; }
+/* Visualizer: fills the lyric lane when a song has no synced lyrics, or sits
+   behind / instead of the lines when the listener picks it. Drawn on a canvas
+   in the same box as the lyric window so it follows every placement rule. */
+.ytp-mf-lyr-view { position: relative; z-index: 1; }
+.ytp-mf-viz {
+  position: absolute; left: 8px; right: 8px; bottom: 0; top: var(--mf-lyr-top, 26px);
+  width: calc(100% - 16px); height: calc(100% - var(--mf-lyr-top, 26px));
+  display: none; pointer-events: none; z-index: 0;
+}
+.ytp-mf-lyr.mf-viz-on .ytp-mf-viz { display: block; }
+.ytp-mf-lyr.mf-viz-on.mf-lines-on .ytp-mf-viz { opacity: .3; }
+.ytp-mf-lyr.mf-lines-off .ytp-mf-lyr-view { visibility: hidden; }
+.ytp-mf-lyr.mf-lines-off .mf-lyr-font-ctrl { display: none !important; }
+.ytp-mf-mode {
+  display: flex; margin-left: 8px; border: 1px solid var(--border); border-radius: 7px; overflow: hidden;
+  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
+}
+.ytp-mf-mode button {
+  font: inherit; font-size: .42rem; line-height: 1; padding: 6px 8px; margin: 0;
+  color: var(--text-muted); background: none; border: 0; border-radius: 0; cursor: pointer;
+}
+.ytp-mf-mode button + button { border-left: 1px solid var(--border); }
+.ytp-mf-mode button:hover { color: var(--text); }
+.ytp-mf-mode button.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.ytp-mf-lyr.mf-lines-off .ytp-mf-mode { margin-left: 0; }
+.ytp-mf-lyr.mf-no-sync .ytp-mf-mode [data-mfmode="lyrics"],
+.ytp-mf-lyr.mf-no-sync .ytp-mf-mode [data-mfmode="both"] { display: none; }
+@media (max-width: 640px) {
+  .ytp-mf-mode { display: none; }
+  .ytp-mf-viz { top: 0; height: 100%; }
+}
 
 /* ── Right: transport + window buttons ── */
 .ytp-mf-right { grid-area: right; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex-shrink: 0; }
@@ -6127,9 +6158,9 @@ html[data-surface="rk"] .hdr-brand-mobile img, html[data-surface="rk"] body.ligh
     </div>
     <div class="ytp-mf-lyr" id="ytp-mf-lyrics-pane" onclick="event.stopPropagation()">
       <div class="ytp-mf-font-row" id="ytp-mf-font-row">
-        <span class="ytp-lyr-font-ctrl mf-lyr-font-ctrl" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()"><span style="font-size:.38rem;color:var(--text-muted)">A</span><input class="mf-lyr-font-slider" type="range" min="9" max="28" value="11" aria-label="Lyric size" oninput="applyGlobalLyricSize(this.value)" style="-webkit-appearance:none;appearance:none;width:50px;height:3px;background:var(--border);border-radius:2px;cursor:pointer;outline:none"><span style="font-size:.5rem;color:var(--text-muted)">A</span></span>
+        <span class="ytp-lyr-font-ctrl mf-lyr-font-ctrl" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()"><span style="font-size:.38rem;color:var(--text-muted)">A</span><input class="mf-lyr-font-slider" type="range" min="9" max="28" value="11" aria-label="Lyric size" oninput="applyGlobalLyricSize(this.value)" style="-webkit-appearance:none;appearance:none;width:50px;height:3px;background:var(--border);border-radius:2px;cursor:pointer;outline:none"><span style="font-size:.5rem;color:var(--text-muted)">A</span></span><span class="ytp-mf-mode" id="ytp-mf-mode" role="group" aria-label="What the dock shows" onclick="event.stopPropagation()" onmousedown="event.stopPropagation()" ontouchstart="event.stopPropagation()"><button type="button" data-mfmode="lyrics" onclick="ytpMfModeClick('lyrics')" title="Show lyrics">Lyrics</button><button type="button" data-mfmode="viz" onclick="ytpMfModeClick('viz')" title="Show the visualizer">Visualizer</button><button type="button" data-mfmode="both" onclick="ytpMfModeClick('both')" title="Lyrics over the visualizer">Both</button></span>
       </div>
-      <div class="ytp-mf-lyr-view" id="ytp-mf-lyr-view"><div class="ytp-mf-lyr-track" id="ytp-mf-lyr-track"></div></div>
+      <canvas class="ytp-mf-viz" id="ytp-mf-viz" aria-hidden="true"></canvas><div class="ytp-mf-lyr-view" id="ytp-mf-lyr-view"><div class="ytp-mf-lyr-track" id="ytp-mf-lyr-track"></div></div>
     </div>
     <div class="ytp-mf-right">
       <div class="ytp-mf-controls">
@@ -15024,6 +15055,32 @@ function ytpSetLyricsPrefer(on) {
   } catch(e) {}
 }
 
+// What the dock's lyric lane shows. With synced lyrics the listener picks
+// Lyrics, Visualizer or Both; without them the lane holds the visualizer, and
+// the one remaining button turns it off. Separate keys so switching a lyric
+// song to Visualizer does not hide the bars on songs that have no words.
+let _mfVizMode = 'lyrics';
+let _mfVizFill = true;
+try {
+  const m = localStorage.getItem('sj_mf_viz_mode');
+  if (m === 'lyrics' || m === 'viz' || m === 'both') _mfVizMode = m;
+  if (localStorage.getItem('sj_mf_viz_fill') === '0') _mfVizFill = false;
+} catch (e) {}
+
+function ytpMfModeClick(mode) {
+  const hasSync = !!(nowPlayingTrackId && syncedLyricsCache[nowPlayingTrackId]);
+  if (hasSync) {
+    _mfVizMode = mode;
+    try { localStorage.setItem('sj_mf_viz_mode', mode); } catch (e) {}
+  } else {
+    _mfVizFill = !_mfVizFill;
+    try { localStorage.setItem('sj_mf_viz_fill', _mfVizFill ? '1' : '0'); } catch (e) {}
+  }
+  // A click is a user gesture: the one moment a suspended AudioContext may start.
+  try { if (_mfVizCtx && _mfVizCtx.state === 'suspended') _mfVizCtx.resume(); } catch (e) {}
+  ytpMfApplyLyricStrip();
+}
+
 function ytpMfToggleLyricStrip() {
   ytpSetLyricsPrefer(!_mfLyricStripOn);
   ytpMfApplyLyricStrip();
@@ -15225,8 +15282,25 @@ function ytpMfApplyLyricStrip() {
   const footer = document.getElementById('ytp-mini-footer');
   const fontRow = document.getElementById('ytp-mf-font-row');
   const hasSync = !!(nowPlayingTrackId && syncedLyricsCache[nowPlayingTrackId]);
-  const visible = hasSync && !!footer && footer.classList.contains('open');
+  const linesOn = hasSync && _mfVizMode !== 'viz';
+  const vizOn = hasSync ? _mfVizMode !== 'lyrics' : _mfVizFill;
+  // A song with no lyrics still gets the lane, for the visualizer (and, when
+  // that is switched off, for the button that brings it back).
+  const visible = !!nowPlayingTrackId && !!footer && footer.classList.contains('open');
   const paneWas = pane ? pane.classList.contains('show') : false;
+  if (pane) {
+    pane.classList.toggle('mf-no-sync', !hasSync);
+    pane.classList.toggle('mf-lines-on', linesOn);
+    pane.classList.toggle('mf-lines-off', !linesOn);
+    pane.classList.toggle('mf-viz-on', vizOn);
+    pane.querySelectorAll('.ytp-mf-mode [data-mfmode]').forEach(b => {
+      const m = b.dataset.mfmode;
+      const on = hasSync ? m === _mfVizMode : (m === 'viz' && _mfVizFill);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (m === 'viz') b.title = hasSync ? 'Show the visualizer' : (_mfVizFill ? 'Turn the visualizer off' : 'Turn the visualizer on');
+    });
+  }
   const rowWas = fontRow ? fontRow.classList.contains('show') : false;
   if (fontRow) fontRow.classList.toggle('show', visible);
   if (pane) {
@@ -15243,8 +15317,146 @@ function ytpMfApplyLyricStrip() {
     if (_mfLyrBuiltFor !== nowPlayingTrackId) ytpMfBuildLyrics(nowPlayingTrackId);
     else ytpMfLayoutLyrics();
     _lyrSyncActiveIdx = -1;   // force the next tick to repaint the line
-    if (!_lyrSyncTimer) lyrSyncStart(); else lyrSyncTick();
+    if (hasSync) { if (!_lyrSyncTimer) lyrSyncStart(); else lyrSyncTick(); }
   }
+  ytpMfVizSync();
+}
+
+// ── Dock visualizer ────────────────────────────────────────────────────────
+// Real spectrum where the browser allows it without touching playback: on a
+// desktop Chromium browser playing an uploaded file, a captureStream() copy of
+// the <audio> element feeds an analyser that is never connected to the
+// speakers, so the sound path is exactly what it was. Everywhere else (YouTube
+// iframe, Safari / iOS, Firefox, a cross-origin file the browser hands back as
+// silence, the native app) the bars are generated from the play state instead.
+let _mfVizRaf = 0;
+let _mfVizCtx = null, _mfVizAn = null, _mfVizSrc = null, _mfVizBins = null;
+let _mfVizStream = null, _mfVizStreamEl = null, _mfVizTrackId = '';
+let _mfVizDeadSrc = '', _mfVizSilentSince = 0, _mfVizOff = false;
+let _mfVizLevels = new Float32Array(0), _mfVizEnergy = 0, _mfVizT = 0, _mfVizLast = 0;
+
+function ytpMfVizSync() {
+  const pane = document.getElementById('ytp-mf-lyrics-pane');
+  const on = !!pane && pane.classList.contains('show') && pane.classList.contains('mf-viz-on');
+  if (on && !_mfVizRaf) { _mfVizLast = 0; _mfVizRaf = requestAnimationFrame(ytpMfVizFrame); }
+  if (!on && _mfVizRaf) { cancelAnimationFrame(_mfVizRaf); _mfVizRaf = 0; }
+}
+
+function ytpMfVizAnalyser(el) {
+  if (_mfVizOff || !el || el.paused) return null;
+  if (typeof el.captureStream !== 'function' || /firefox/i.test(navigator.userAgent)) return null;
+  if (typeof taIsMobileDevice === 'function' && taIsMobileDevice()) return null;
+  if (_mfVizDeadSrc && el.currentSrc === _mfVizDeadSrc) return null;
+  try {
+    if (!_mfVizCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) { _mfVizOff = true; return null; }
+      _mfVizCtx = new AC();
+      _mfVizAn = _mfVizCtx.createAnalyser();
+      _mfVizAn.fftSize = 512;
+      _mfVizAn.smoothingTimeConstant = 0.72;
+      _mfVizBins = new Uint8Array(_mfVizAn.frequencyBinCount);
+    }
+    if (_mfVizCtx.state === 'suspended') { _mfVizCtx.resume().catch(() => {}); return null; }
+    if (_mfVizStreamEl !== el) { _mfVizStream = el.captureStream(); _mfVizStreamEl = el; _mfVizTrackId = ''; }
+    // A new src gives the captured stream a new track; the source node is
+    // bound to the old one, so rebuild it when the id moves.
+    const tr = _mfVizStream.getAudioTracks()[0];
+    if (!tr) return null;
+    if (tr.id !== _mfVizTrackId) {
+      try { if (_mfVizSrc) _mfVizSrc.disconnect(); } catch (e) {}
+      _mfVizSrc = _mfVizCtx.createMediaStreamSource(new MediaStream([tr]));
+      _mfVizSrc.connect(_mfVizAn);   // analyser only, never the destination
+      _mfVizTrackId = tr.id;
+      _mfVizSilentSince = 0;
+    }
+    return _mfVizAn;
+  } catch (e) {
+    _mfVizOff = true;
+    return null;
+  }
+}
+
+function ytpMfVizFrame(now) {
+  _mfVizRaf = 0;
+  const pane = document.getElementById('ytp-mf-lyrics-pane');
+  const cv = document.getElementById('ytp-mf-viz');
+  if (!pane || !cv || !pane.classList.contains('show') || !pane.classList.contains('mf-viz-on')) return;
+  _mfVizRaf = requestAnimationFrame(ytpMfVizFrame);
+  const dt = _mfVizLast ? Math.min(0.1, (now - _mfVizLast) / 1000) : 0.016;
+  _mfVizLast = now;
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (!w || !h) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  }
+  const ctx = cv.getContext('2d');
+  if (!ctx) return;
+
+  const n = Math.max(16, Math.min(72, Math.floor(w / 9)));
+  if (_mfVizLevels.length !== n) _mfVizLevels = new Float32Array(n);
+  const playing = typeof ytpIsPlaying === 'function' ? ytpIsPlaying() : false;
+  const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  _mfVizT += dt * (reduce ? 0.25 : 1);
+
+  // Target height per bar, 0..1.
+  const target = new Float32Array(n);
+  const el = (_taBgActive && _taAudioEl) ? _taAudioEl : null;
+  const an = playing && !reduce ? ytpMfVizAnalyser(el) : null;
+  let real = false;
+  if (an) {
+    an.getByteFrequencyData(_mfVizBins);
+    // Log-spaced bands over the musical range; the top bins are mostly air.
+    const bins = _mfVizBins, usable = Math.floor(bins.length * 0.7);
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(Math.pow(usable, i / n)), b = Math.max(a + 1, Math.floor(Math.pow(usable, (i + 1) / n)));
+      let m = 0;
+      for (let k = a; k < b && k < usable; k++) m = Math.max(m, bins[k]);
+      target[i] = Math.pow(m / 255, 1.4);
+      sum += m;
+    }
+    if (sum > 0) { real = true; _mfVizSilentSince = 0; }
+    else if (!_mfVizSilentSince) _mfVizSilentSince = now;
+    // Three seconds of pure zeros while playing: the browser is handing us a
+    // muted copy (cross-origin file). Stop asking for this source.
+    else if (now - _mfVizSilentSince > 3000) { _mfVizDeadSrc = el.currentSrc; _mfVizSilentSince = 0; }
+  }
+  if (!real) {
+    // Generated: a slow swell with a soft pulse, shaped low-heavy like music.
+    _mfVizEnergy += ((playing ? 1 : 0) - _mfVizEnergy) * Math.min(1, dt * (playing ? 3 : 1.6));
+    const t = _mfVizT;
+    const pulse = 0.55 + 0.45 * Math.pow(0.5 + 0.5 * Math.sin(t * Math.PI * 2 * 1.05), 3);
+    for (let i = 0; i < n; i++) {
+      const x = i / n;
+      const shape = 0.35 + 0.65 * Math.pow(1 - x, 0.8);
+      const wob = 0.5 + 0.25 * Math.sin(t * 2.1 + i * 0.55) + 0.15 * Math.sin(t * 3.7 - i * 0.31) + 0.1 * Math.sin(t * 5.3 + i * 1.7);
+      target[i] = Math.max(0, Math.min(1, shape * wob * pulse * _mfVizEnergy));
+    }
+  }
+
+  // Rise quickly, fall slowly; an idle floor so a paused song still shows a line.
+  for (let i = 0; i < n; i++) {
+    const cur = _mfVizLevels[i], tg = target[i];
+    _mfVizLevels[i] = tg > cur ? cur + (tg - cur) * Math.min(1, dt * 18) : cur + (tg - cur) * Math.min(1, dt * 5);
+  }
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const accent = getComputedStyle(pane).getPropertyValue('--accent').trim() || '#ff6b35';
+  const gap = 3, bw = Math.max(2, (w - gap * (n - 1)) / n), mid = h / 2;
+  ctx.fillStyle = accent;
+  for (let i = 0; i < n; i++) {
+    const v = Math.max(0.04, _mfVizLevels[i]);
+    const bh = Math.max(2, v * (h - 4));
+    const x = i * (bw + gap);
+    ctx.globalAlpha = 0.35 + 0.65 * v;
+    const y = mid - bh / 2, r = Math.min(bw / 2, 3);
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x, y, bw, bh, r); ctx.fill(); }
+    else ctx.fillRect(x, y, bw, bh);
+  }
+  ctx.globalAlpha = 1;
 }
 
 // Fetches LRC for the current track (cached) and shows the lyric strip when ready.
