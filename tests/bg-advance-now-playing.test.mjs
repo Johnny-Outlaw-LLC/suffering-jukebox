@@ -63,3 +63,26 @@ test('a phone keeps the screen-off advance', () => {
   assert.ok(!s.calls.includes('ytNext'));
   assert.ok(s.calls.includes('change:t2'));
 });
+
+test('a computer never moves a YouTube song onto uploaded audio', () => {
+  const s = scope({
+    ytQueue: [{ videoId: 'abc', trackId: 't1', title: 'Tennessee' }],
+    taIsMobileDevice: () => false,
+    ytpIsArtistAudio: (it) => !it?.videoId,
+    taTrackAudio: () => ({ url: 'x' }),
+    googleUser: { id: 'u' },
+    _taManualAudio: true,
+    _taPreferBg: true,
+    _ytUserWantsPlay: true,
+  });
+  const { taEnterBgAudio, taBgAllowed } = loadHtmlFnsInScope(['taEnterBgAudio', 'taBgAllowed'], s);
+  assert.equal(taBgAllowed(), false);
+  assert.equal(taEnterBgAudio(), false);
+});
+
+test('phones and the native app may use uploaded audio', () => {
+  const phone = loadHtmlFnsInScope(['taBgAllowed'], scope());
+  assert.equal(phone.taBgAllowed(), true);
+  const app = loadHtmlFnsInScope(['taBgAllowed'], scope({ taIsMobileDevice: () => false, taNativeBgPlugin: () => ({}) }));
+  assert.equal(app.taBgAllowed(), true);
+});

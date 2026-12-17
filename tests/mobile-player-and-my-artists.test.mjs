@@ -75,7 +75,7 @@ test('a private native-library track enters AVPlayer without web-session authori
     taStartNativeBg: async () => calls.push('start-native'),
     ytpStopBgKeepalive() {}, taSyncAudioBtn() {},
   };
-  const api = loadHtmlFnsInScope(['taTrackAudio', 'taEnterBgAudio'], scope);
+  const api = loadHtmlFnsInScope(['taTrackAudio', 'taEnterBgAudio', 'taBgAllowed', 'taIsMobileDevice'], scope);
   assert.equal(api.taEnterBgAudio(), true);
   await Promise.resolve();
   assert.deepEqual(calls, ['pause-video', 'start-native']);

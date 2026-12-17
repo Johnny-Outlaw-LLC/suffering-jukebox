@@ -11370,7 +11370,8 @@ function ytPlayNow(videoId, title, trackId) {
     return;
   }
   if (_taPreferBg && taIsMobileDevice() && taTrackAudio(trackId) && !_sjCarFollow) _taManualAudio = true;
-  const _useTa = _taManualAudio && !!taTrackAudio(trackId) && !_sjCarFollow;
+  const _useTa = _taManualAudio && !!taTrackAudio(trackId) && !_sjCarFollow
+    && (taBgAllowed() || ytpIsArtistAudio({ videoId, trackId }));
   if (_taBgActive && !_useTa) {
     // Track has no uploaded audio — pause bg element but keep the preference.
     _taManualAudio = false; _taBgActive = false;
@@ -11471,7 +11472,7 @@ function ytPlayQueueIdx(idx, opts) {
   }
   ytVideoId = item.videoId;
   if (_taPreferBg && taIsMobileDevice() && taTrackAudio(item.trackId)) _taManualAudio = true;
-  const _useTa = _taManualAudio && !!taTrackAudio(item.trackId);
+  const _useTa = _taManualAudio && !!taTrackAudio(item.trackId) && (taBgAllowed() || ytpIsArtistAudio(item));
   if (_taBgActive && !_useTa) {
     // This track has no uploaded audio — fall back to video, keep prefer flag.
     _taManualAudio = false; _taBgActive = false;
@@ -17391,8 +17392,8 @@ function ytpInitMediaSession() {
       ytAPIPlayer?.pauseVideo?.();
       ytpStopBgKeepalive();
     });
-    navigator.mediaSession.setActionHandler('nexttrack', () => { if (_taBgActive) taAdvanceBg(); else ytNextTrack(); });
-    navigator.mediaSession.setActionHandler('previoustrack', () => { if (_taBgActive) taPrevBg(); else ytBackTrack(); });
+    navigator.mediaSession.setActionHandler('nexttrack', () => { if (_taBgActive && taBgAllowed()) taAdvanceBg(); else ytNextTrack(); });
+    navigator.mediaSession.setActionHandler('previoustrack', () => { if (_taBgActive && taBgAllowed()) taPrevBg(); else ytBackTrack(); });
     navigator.mediaSession.setActionHandler('seekto', (details) => {
       if (details.seekTime == null) return;
       if (_taBgActive) { try { _taAudioEl.currentTime = details.seekTime; } catch (_) {} return; }
@@ -17606,6 +17607,13 @@ function taIsMobileDevice() {
       || (navigator.maxTouchPoints > 1 && /Mac/i.test(navigator.userAgent)); // iPadOS reports a Mac UA
 }
 
+// Where the sound may move to uploaded audio: phones, and the native app
+// (which owns CarPlay). A computer always plays YouTube, except an artist
+// upload that has no video at all.
+function taBgAllowed() {
+  return taIsMobileDevice() || !!taNativeBgPlugin();
+}
+
 // Gray out the video while audio-only mode has the sound.
 function taSyncBgOverlay() {
   taSyncBgScrub();
@@ -17792,6 +17800,8 @@ function taTryStartPreferredBg() {
   return true;
 }
 
+const TA_DESKTOP_BG_MSG = 'Background Play is for phones and CarPlay. On a computer, songs play from YouTube.';
+
 function taToggleAudioMode() {
   if (_taNativeBgActive) {
     taSetPreferBg(false);
@@ -17803,6 +17813,7 @@ function taToggleAudioMode() {
     taExitBgAudio(); // also clears _taManualAudio + resyncs the button
     return;
   }
+  if (!taBgAllowed()) { showToast(TA_DESKTOP_BG_MSG); taSyncAudioBtn(); return; }
   const item = ytQueue[ytQueueIdx];
   const audio = taTrackAudio(item?.trackId);
   if (!googleUser && !audio?.artistLicensed && !audio?.nativePlayable) {
@@ -18590,6 +18601,7 @@ function bgsTurnOn() {
   const tid = _bgsTrackId;
   const cur = ytQueue[ytQueueIdx]?.trackId;
   closeBgSetup();
+  if (!taBgAllowed()) { showToast(TA_DESKTOP_BG_MSG); return; }
   if (tid && cur === tid && !(_taManualAudio && _taBgActive)) { taToggleAudioMode(); return; }
   taSetPreferBg(true);
   taSyncAudioBtn();
@@ -18676,6 +18688,7 @@ function taFailBgAudio(reason) {
 function taEnterBgAudio() {
   const item = ytQueue[ytQueueIdx];
   const ta = taTrackAudio(item?.trackId);
+  if (!taBgAllowed() && !ytpIsArtistAudio(item)) return false;
   if (!googleUser && !ta?.artistLicensed && !ta?.nativePlayable) return false;
   // Sticky preference counts as "on" for tracks that have uploaded audio.
   if (!_taManualAudio && !(_taPreferBg && taIsMobileDevice() && ta)) return false;
