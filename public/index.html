@@ -11500,7 +11500,7 @@ function ytPlayQueueIdx(idx, opts) {
       ytpSetPlayPauseIcon(true);
       void spTryPlayCurrent(item).then((ok) => {
         if (ok || ytQueueIdx !== idx) return;
-        if (ytAPIPlayer && typeof ytAPIPlayer.loadVideoById === 'function') {
+        if (ytAPIPlayer && typeof ytAPIPlayer.loadVideoById === 'function' && !ytPlayerEl.querySelector('.ytp-art-frame')) {
           ytAPIPlayer.loadVideoById(item.videoId);
           ytKickMobilePlay();
         } else {
@@ -11510,7 +11510,7 @@ function ytPlayQueueIdx(idx, opts) {
           else if (frame) { ytpMountFrameContent(frame, item.videoId, frame.offsetHeight); setTimeout(attachYTAPIPlayer, ytpIsMob() ? 50 : 400); }
         }
       });
-    } else if (ytAPIPlayer && typeof ytAPIPlayer.loadVideoById === 'function') {
+    } else if (ytAPIPlayer && typeof ytAPIPlayer.loadVideoById === 'function' && !ytPlayerEl.querySelector('.ytp-art-frame')) {
       ytAPIPlayer.loadVideoById(item.videoId);
       ytKickMobilePlay();
     } else {
@@ -17609,7 +17609,9 @@ function taIsMobileDevice() {
 // Gray out the video while audio-only mode has the sound.
 function taSyncBgOverlay() {
   taSyncBgScrub();
-  const on = _taManualAudio && _taBgActive;
+  // Phones and the native app only: on a desktop the audio element is just
+  // how an artist upload plays, and "safe to close window" is not true there.
+  const on = _taManualAudio && _taBgActive && (taIsMobileDevice() || !!taNativeBgPlugin());
   const ov = document.getElementById('ta-bg-overlay');
   if (!on) { if (ov) ov.remove(); return; }
   const frame = ytPlayerEl?.querySelector('.yt-player-frame');
@@ -18905,17 +18907,35 @@ function taPlayBgIdx(idx) {
   nowPlayingTrackId = item.trackId || null;
   ytpUpdateMediaSession();
   if (_lyrSyncEnabled && item.trackId && syncedLyricsCache[item.trackId]) lyrSyncStart();
-  if (_taManualAudio && document.visibilityState === 'visible') taManualResync();
-  else {
+  // Line the embed up behind the audio. The now-playing refresh (title, art,
+  // lyrics) belongs to the caller: ytPlayQueueIdx and friends run
+  // ytpOnTrackChange after this returns, taAdvanceBg / taPrevBg run
+  // taBgShowNowPlaying. This used to lean on taManualResync, which only
+  // refreshed when the YouTube video differed, so an artist upload (no video)
+  // advanced the sound and left the last song's title, cover and lyrics up.
+  if (_taManualAudio && document.visibilityState === 'visible' && item.videoId) {
     try {
-      const titleEl = ytPlayerEl?.querySelector('.ytp-title');
-      if (titleEl) titleEl.textContent = item.title || '';
-      updateYTQueueUI();
+      const cur = ytAPIPlayer?.getVideoData?.()?.video_id;
+      if (cur && cur !== item.videoId) ytAPIPlayer.cueVideoById(item.videoId);
     } catch (_) {}
   }
   taSyncAudioBtn();
   taPreloadNextBg();
   return true;
+}
+
+// Repaint everything that says what is playing after the audio element moved
+// on by itself (song ended, lock-screen next/previous).
+function taBgShowNowPlaying() {
+  const item = ytQueue[ytQueueIdx];
+  if (!item) return;
+  try {
+    const titleEl = ytPlayerEl?.querySelector('.ytp-title');
+    if (titleEl) titleEl.textContent = item.title || '';
+    if (_ytpLyricsOpen && item.trackId) ytpUpdateLyrics(item.trackId);
+    ytpOnTrackChange(item.videoId, item.trackId, item.title);
+    updateYTQueueUI();
+  } catch (e) { console.warn('taBgShowNowPlaying', e); }
 }
 
 // Advance while backgrounded. Tracks without uploaded audio can't sound with
@@ -18934,7 +18954,7 @@ function taAdvanceBg() {
     else if (ytQueueIdx < ytQueue.length - 1) ni = ytQueueIdx + 1;
     else if (ytRepeat) ni = 0;
     else { taStopBg(); return; }
-    if (taPlayBgIdx(ni)) return;
+    if (taPlayBgIdx(ni)) { taBgShowNowPlaying(); return; }
   }
   taStopBg();
 }
@@ -18946,7 +18966,7 @@ function taPrevBg() {
   let ni = ytQueueIdx > 0 ? ytQueueIdx - 1 : (ytRepeat ? ytQueue.length - 1 : -1);
   while (ni >= 0 && !taTrackAudio(ytQueue[ni]?.trackId)) ni--;
   if (ni < 0) { if (a) { try { a.currentTime = 0; } catch (_) {} } return; }
-  taPlayBgIdx(ni);
+  if (taPlayBgIdx(ni)) taBgShowNowPlaying();
 }
 
 function taStopBg() {
@@ -18962,6 +18982,11 @@ function taStopBg() {
 
 function taOnAudioEnded() {
   if (!_taBgActive) return;
+  // A desktop page never loses its screen, so take the ordinary next-track
+  // path. taAdvanceBg skips every song without uploaded audio (right for a
+  // locked phone), which on a desktop turned a mixed queue into an
+  // artist-audio-only one after the first uploaded song.
+  if (!taIsMobileDevice() && !taNativeBgPlugin() && !_liveRoomListen) { ytNextTrack(); return; }
   // Must stay synchronous so taPlayBgIdx's play() inherits continuous-play unlock.
   taAdvanceBg();
 }
