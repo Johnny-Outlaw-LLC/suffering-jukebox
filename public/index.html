@@ -22539,7 +22539,7 @@ async function lamRemoveFromMine() {
   lamClose();
   if (!row || !googleUser) return;
   if (!row.can_manage) {
-    if (!confirm('Remove ' + row.name + ' from My Artists? This only removes your claim on it - the artist stays exactly as it is for everyone else.')) return;
+    if (!await sjConfirmDialog('This only removes your claim on it. The artist stays exactly as it is for everyone else.', { title: 'Remove ' + row.name + ' from My Artists?', okLabel: 'Remove', danger: true })) return;
     try {
       await mjPost({ action: 'remove_artist', artistName: row.name });
       row.in_my_library = false;
@@ -22550,7 +22550,7 @@ async function lamRemoveFromMine() {
     return;
   }
   if (row.visibility === 'private') {
-    if (!confirm('Remove ' + row.name + ' completely? This artist is private to you, so this deletes it and everything under it. This cannot be undone.')) return;
+    if (!await sjConfirmDialog('This artist is private to you, so this deletes it and everything under it. This cannot be undone.', { title: 'Delete ' + row.name + '?', okLabel: 'Delete', danger: true })) return;
     try {
       await amFetch('?action=delete_artist', { method: 'POST', body: JSON.stringify({ artist_id: artistId }) });
       landingStats = landingStats.filter(r => r.artist_id !== artistId);
@@ -22560,7 +22560,7 @@ async function lamRemoveFromMine() {
     } catch (e) { showToast(e.message || 'Could not remove.'); }
     return;
   }
-  if (!confirm('Remove ' + row.name + ' from My Artists? It stays public with your name on it - this only takes it out of your My Artists filter.')) return;
+  if (!await sjConfirmDialog('It stays public with your name on it. This only takes it out of your My Artists filter.', { title: 'Remove ' + row.name + ' from My Artists?', okLabel: 'Remove', danger: true })) return;
   try {
     await saveArtistFeedback(artistId, { removed_from_mine: true });
     row.removed_from_mine = true;
@@ -43952,8 +43952,11 @@ function sjConfirmDialog(message, opts) {
     if (msgEl)   msgEl.textContent   = message || 'Are you sure?';
     if (okBtn) {
       okBtn.textContent = opts.okLabel || 'OK';
-      okBtn.style.borderColor = opts.danger ? '#ef444455' : '';
-      okBtn.style.color       = opts.danger ? '#ef4444'   : '';
+      // Solid red with white text: red text alone vanished on surfaces where
+      // .pl-btn is a filled accent button (Record Keeper's orange).
+      okBtn.style.background  = opts.danger ? '#dc2626' : '';
+      okBtn.style.borderColor = opts.danger ? '#dc2626' : '';
+      okBtn.style.color       = opts.danger ? '#fff'    : '';
     }
     if (overlay) overlay.classList.add('open');
   });
@@ -52046,8 +52049,12 @@ async function mjAddSelected() {
 }
 async function mjPost(body) {
   const data = await mjRequest('/api/my-jukebox', 'POST', body);
-  if (data.items) _mjState.items = data.items;
-  if (data.jukebox) _mjState.jukebox = data.jukebox;
+  // _mjState is null until My Jukebox has been opened once, and the landing
+  // page's Remove from My Artists calls this without ever opening it.
+  if (_mjState) {
+    if (data.items) _mjState.items = data.items;
+    if (data.jukebox) _mjState.jukebox = data.jukebox;
+  }
   return data;
 }
 
